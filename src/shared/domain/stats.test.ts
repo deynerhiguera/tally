@@ -212,3 +212,36 @@ describe('stats with a schedule', () => {
     expect(averageMinutesFromGoal(bed, logs, '2026-11-26', TODAY)).toBe(0)
   })
 })
+
+describe('monthly goal stats (counted in months)', () => {
+  // One video a month since September. Today is 2026-11-27, so November is still open.
+  const habit = makeHabit({ type: 'MONTHLY_GOAL', min: 1 }, { startDate: '2026-08-15' })
+  const logs = makeLogs({
+    '2026-08-20': count(1), // August: reached
+    // September: missed
+    '2026-10-03': count(2), // October: reached
+  })
+
+  it('uses months as the unit', () => {
+    expect(streakUnit(habit)).toBe('month')
+  })
+
+  it('keeps the streak alive during an open month', () => {
+    expect(currentStreak(habit, logs, TODAY)).toBe(1)
+    expect(bestStreak(habit, logs, TODAY)).toBe(1)
+  })
+
+  it('adds the current month once its goal is reached', () => {
+    const reached = makeLogs({ '2026-09-01': count(1), '2026-10-31': count(1), '2026-11-02': count(1) })
+    expect(currentStreak(habit, reached, TODAY)).toBe(3)
+  })
+
+  it('computes the success rate over decided months', () => {
+    expect(successRate(habit, logs, '2026-08-15', TODAY, TODAY)).toEqual({
+      successes: 2,
+      scored: 3,
+      rate: 2 / 3,
+      unit: 'month',
+    })
+  })
+})

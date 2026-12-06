@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateDay, evaluateRange, weekCountThrough } from './evaluate'
+import { evaluateDay, evaluateRange, monthCountThrough, weekCountThrough } from './evaluate'
 import { check, count, makeHabit, makeLogs } from './test-helpers'
 
 const TODAY = '2026-11-27' // Friday
@@ -92,6 +92,39 @@ describe('evaluateDay: weekly limit', () => {
 
   it('is pending today while within the limit', () => {
     expect(evaluateDay(habit, makeLogs({ '2026-11-24': count(1) }), TODAY, TODAY)).toBe('pending')
+  })
+})
+
+describe('evaluateDay: monthly goal', () => {
+  // One video a month. Today is Fri 2026-11-27.
+  const habit = makeHabit({ type: 'MONTHLY_GOAL', min: 1 })
+
+  it('marks every day of a month that reached the goal as a success', () => {
+    const logs = makeLogs({ '2026-10-20': count(1) })
+    expect(evaluateDay(habit, logs, '2026-10-01', TODAY)).toBe('success')
+    expect(evaluateDay(habit, logs, '2026-10-31', TODAY)).toBe('success')
+  })
+
+  it('fails every day of a finished month below the goal', () => {
+    expect(evaluateDay(habit, makeLogs({}), '2026-10-01', TODAY)).toBe('fail')
+    expect(evaluateDay(habit, makeLogs({}), '2026-10-31', TODAY)).toBe('fail')
+  })
+
+  it('keeps the current month pending until the goal is reached', () => {
+    expect(evaluateDay(habit, makeLogs({}), '2026-11-02', TODAY)).toBe('pending')
+    expect(evaluateDay(habit, makeLogs({ '2026-11-05': count(1) }), '2026-11-02', TODAY)).toBe('success')
+  })
+
+  it('stays pending on the last day of the month when it is today', () => {
+    expect(evaluateDay(habit, makeLogs({}), '2026-11-30', '2026-11-30')).toBe('pending')
+    expect(evaluateDay(habit, makeLogs({}), '2026-11-30', '2026-12-01')).toBe('fail')
+  })
+
+  it('sums only the current month', () => {
+    const logs = makeLogs({ '2026-10-31': count(2), '2026-11-01': count(1), '2026-11-03': count(1) })
+    expect(monthCountThrough(logs, '2026-10-31')).toBe(2)
+    expect(monthCountThrough(logs, '2026-11-02')).toBe(1)
+    expect(monthCountThrough(logs, TODAY)).toBe(2)
   })
 })
 

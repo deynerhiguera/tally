@@ -48,6 +48,18 @@ export function weekStartOf(value: IsoDate): IsoDate {
   return addDays(value, -offsetFromMonday)
 }
 
+/** First day of the month that contains `value`. */
+export function monthStartOf(value: IsoDate): IsoDate {
+  return `${value.slice(0, 8)}01` as IsoDate
+}
+
+/** Last day of the month that contains `value`. */
+export function monthEndOf(value: IsoDate): IsoDate {
+  const date = parseIsoDate(value)
+  const last = daysInMonth(date.getFullYear(), date.getMonth() + 1)
+  return `${value.slice(0, 8)}${String(last).padStart(2, '0')}` as IsoDate
+}
+
 /** Every date from `from` to `to`, both inclusive. Empty when `from` is after `to`. */
 export function eachDay(from: IsoDate, to: IsoDate): IsoDate[] {
   const days: IsoDate[] = []

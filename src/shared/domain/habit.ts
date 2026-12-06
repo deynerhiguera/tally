@@ -26,6 +26,7 @@ export type HabitTarget =
   | { type: 'DAILY_LIMIT'; max: number }
   | { type: 'WEEKLY_LIMIT'; max: number }
   | { type: 'WEEKLY_GOAL'; min: number }
+  | { type: 'MONTHLY_GOAL'; min: number }
   | {
       type: 'TARGET_TIME'
       /** The goal on every day without its own goal below. */
@@ -117,6 +118,7 @@ export const LOG_VALUE_TYPE = {
   DAILY_LIMIT: 'COUNT',
   WEEKLY_LIMIT: 'COUNT',
   WEEKLY_GOAL: 'COUNT',
+  MONTHLY_GOAL: 'COUNT',
   TARGET_TIME: 'TIME',
   DAILY_SCALE: 'SCALE',
 } as const satisfies Record<HabitTargetType, LogValue['type']>
@@ -141,6 +143,10 @@ export function validateTarget(target: HabitTarget): string[] {
       return isLimit(target.min) && target.min >= 1
         ? []
         : ['Weekly goal must be a whole number of 1 or more.']
+    case 'MONTHLY_GOAL':
+      return isLimit(target.min) && target.min >= 1
+        ? []
+        : ['Monthly goal must be a whole number of 1 or more.']
     case 'TARGET_TIME': {
       if (!isTimeOfDay(target.goal)) return ['Goal time must be HH:mm.']
       const perDay = Object.entries(target.goalByDay ?? {})
