@@ -11,6 +11,7 @@ const habits: Habit[] = [
   { ...base, id: 'sweets', name: 'Sweets', kind: 'BREAK', target: { type: 'WEEKLY_LIMIT', max: 2 } },
   { ...base, id: 'wake', name: 'Wake up', target: { type: 'TARGET_TIME', goal: '05:30' } },
   { ...base, id: 'ball', name: 'Basketball', target: { type: 'WEEKLY_GOAL', min: 3 } },
+  { ...base, id: 'video', name: 'Video', target: { type: 'MONTHLY_GOAL', min: 2 } },
   { ...base, id: 'stress', name: 'Stress', target: { type: 'DAILY_SCALE', rule: { op: 'lte', value: 2 } } },
   { ...base, id: 'mood', name: 'Mood', target: { type: 'DAILY_SCALE' } },
   { ...base, id: 'old', name: 'Old', target: { type: 'DAILY_CHECK' }, archivedDate: '2026-11-10' },
@@ -24,6 +25,7 @@ describe('buildTraySummary', () => {
       { habitId: 'sweets', date: '2026-11-24', value: { type: 'COUNT', count: 1 } },
       { habitId: 'wake', date: TODAY, value: { type: 'TIME', time: '05:12' } },
       { habitId: 'ball', date: '2026-11-25', value: { type: 'COUNT', count: 2 } },
+      { habitId: 'video', date: '2026-11-03', value: { type: 'COUNT', count: 1 } },
       { habitId: 'mood', date: TODAY, value: { type: 'SCALE', level: 4 } },
     ]
     expect(buildTraySummary(habits, logs, TODAY).items.map((item) => item.label)).toEqual([
@@ -32,6 +34,7 @@ describe('buildTraySummary', () => {
       '○  Sweets (1 of 2 this week)',
       '✓  Wake up (18 min early)',
       '○  Basketball (2 of 3 this week)',
+      '○  Video (1 of 2 this month)',
       '○  Stress',
       '•  Mood (4)',
     ])
@@ -42,11 +45,12 @@ describe('buildTraySummary', () => {
       { habitId: 'anki', date: TODAY, value: { type: 'CHECK', done: true } },
       { habitId: 'stress', date: TODAY, value: { type: 'SCALE', level: 2 } },
     ]
-    // 7 active habits, Mood only tracks → 6 countable; Anki and Stress are done.
+    // 8 active habits, Mood only tracks → 7 countable; Anki and Stress are done.
     const summary = buildTraySummary(habits, logs, TODAY)
-    expect(summary.title).toBe('2/6')
-    // Still open: TV, Sweets (limits on track), Wake up (not logged), Basketball (week open), Mood (not logged).
-    expect(summary.open).toBe(5)
+    expect(summary.title).toBe('2/7')
+    // Still open: TV, Sweets (limits on track), Wake up (not logged), Basketball (week open),
+    // Video (month open), Mood (not logged).
+    expect(summary.open).toBe(6)
   })
 
   it('leaves out habits not scheduled today and uses the goal for today', () => {
