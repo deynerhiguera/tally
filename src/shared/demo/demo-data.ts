@@ -27,7 +27,7 @@ function toTime(totalMinutes: number): TimeOfDay {
 const clampLevel = (value: number) => Math.min(5, Math.max(1, Math.round(value))) as ScaleLevel
 
 /**
- * Fake but believable example data for screenshots and videos: nine habits covering every
+ * Fake but believable example data for screenshots and videos: ten habits covering every
  * target type, about 90 days of logs that improve over time, weekends a little worse,
  * and today partly logged. Pure and deterministic for a given `today`.
  */
@@ -48,6 +48,7 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
     habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }),
     habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
     habit('basketball', 'Basketball', 'BUILD', { type: 'WEEKLY_GOAL', min: 3 }),
+    habit('video', 'YouTube video', 'BUILD', { type: 'MONTHLY_GOAL', min: 1 }),
     {
       ...habit('wake', 'Wake up', 'BUILD', { type: 'TARGET_TIME', goal: '05:30' }),
       activeDays: [...WORKDAYS],
@@ -71,6 +72,7 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
     'demo-anki': 'ENGLISH',
     'demo-mobility': 'ATHLETE',
     'demo-basketball': 'ATHLETE',
+    'demo-video': 'BRAND',
     'demo-wake': 'SPIRIT',
     'demo-bed': 'LIFE',
     'demo-series': 'LIFE',
@@ -115,6 +117,9 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
         session ? { type: 'COUNT', count: 1, note: session } : { type: 'COUNT', count: 1 },
       )
     }
+
+    // About one video a month, published mid-month.
+    if (Number(date.slice(8)) === 14 && chance(0.85)) log('video', date, { type: 'COUNT', count: 1 })
 
     const wake = 322 - 14 * progress + (weekend ? 20 : 0) + (random() - 0.5) * 30
     if (!weekend && chance(0.95)) log('wake', date, { type: 'TIME', time: toTime(wake) })

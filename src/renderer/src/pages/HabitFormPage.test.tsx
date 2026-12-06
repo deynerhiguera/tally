@@ -67,6 +67,19 @@ describe('HabitFormPage: create', () => {
     ])
   })
 
+  it('creates a monthly goal habit', async () => {
+    const repository = createMemoryRepository()
+    renderApp('/habits/new', repository)
+    const user = await fillNewHabit('YouTube video', 'Monthly goal')
+    await user.clear(screen.getByLabelText('At least, per month'))
+    await user.type(screen.getByLabelText('At least, per month'), '1')
+    await user.click(screen.getByRole('button', { name: 'Create habit' }))
+
+    expect(await createdHabits(repository)).toMatchObject([
+      { kind: 'BUILD', target: { type: 'MONTHLY_GOAL', min: 1 } },
+    ])
+  })
+
   it('creates a target time habit', async () => {
     const repository = createMemoryRepository()
     renderApp('/habits/new', repository)

@@ -1,5 +1,12 @@
 import type { IsoDate } from '@shared/domain/date'
-import { evaluateDay, indexLogs, isActiveOn, weekCountThrough, type DayStatus } from '@shared/domain/evaluate'
+import {
+  evaluateDay,
+  indexLogs,
+  isActiveOn,
+  monthCountThrough,
+  weekCountThrough,
+  type DayStatus,
+} from '@shared/domain/evaluate'
 import { goalOn, type Habit, type HabitLog } from '@shared/domain/habit'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
 
@@ -40,6 +47,8 @@ function detail(habit: Habit, logs: HabitLog[], today: IsoDate): string {
       return ` (${weekCountThrough(index, today)} of ${target.max} this week)`
     case 'WEEKLY_GOAL':
       return ` (${weekCountThrough(index, today)} of ${target.min} this week)`
+    case 'MONTHLY_GOAL':
+      return ` (${monthCountThrough(index, today)} of ${target.min} this month)`
     case 'TARGET_TIME':
       return value?.type === 'TIME'
         ? ` (${formatMinutesFromGoal(minutesFromGoal(value.time, goalOn(target, today)))})`

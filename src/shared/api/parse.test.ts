@@ -67,6 +67,7 @@ describe('parseHabitInput', () => {
       { type: 'DAILY_LIMIT', max: 1 },
       { type: 'WEEKLY_LIMIT', max: 0 },
       { type: 'WEEKLY_GOAL', min: 3 },
+      { type: 'MONTHLY_GOAL', min: 1 },
       { type: 'TARGET_TIME', goal: '22:00' },
       { type: 'DAILY_SCALE' },
       { type: 'DAILY_SCALE', rule: null },

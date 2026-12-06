@@ -71,6 +71,13 @@ describe('CounterControl', () => {
     expect(screen.getByText('2 of 3 this week')).toBeInTheDocument()
   })
 
+  it('shows progress toward a monthly goal', () => {
+    render(
+      <CounterControl habit={habit({ type: 'MONTHLY_GOAL', min: 1 })} {...setup(undefined)} monthCount={0} />,
+    )
+    expect(screen.getByText('0 of 1 this month')).toBeInTheDocument()
+  })
+
   it('shows the week total for weekly limits', () => {
     render(
       <CounterControl habit={habit({ type: 'WEEKLY_LIMIT', max: 1 })} {...setup(undefined)} weekCount={2} />,

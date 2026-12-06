@@ -2,19 +2,20 @@ import type { DayStatus } from '@shared/domain/evaluate'
 import type { HabitTarget } from '@shared/domain/habit'
 
 const isLimit = (target: HabitTarget) => target.type === 'DAILY_LIMIT' || target.type === 'WEEKLY_LIMIT'
+const isGoal = (target: HabitTarget) => target.type === 'WEEKLY_GOAL' || target.type === 'MONTHLY_GOAL'
 
 /** Short, habit-aware wording for a day's status. */
 export function statusLabel(target: HabitTarget, status: DayStatus): string {
   switch (status) {
     case 'success':
-      if (target.type === 'WEEKLY_GOAL') return 'Goal reached'
+      if (isGoal(target)) return 'Goal reached'
       return isLimit(target) ? 'Within limit' : 'Done'
     case 'fail':
       if (isLimit(target)) return 'Over limit'
-      if (target.type === 'WEEKLY_GOAL') return 'Goal missed'
+      if (isGoal(target)) return 'Goal missed'
       return target.type === 'TARGET_TIME' ? 'Late' : 'Missed'
     case 'pending':
-      if (target.type === 'WEEKLY_GOAL') return 'In progress'
+      if (isGoal(target)) return 'In progress'
       return isLimit(target) ? 'On track' : 'To do'
     case 'tracked':
       return 'Logged'

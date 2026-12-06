@@ -9,6 +9,8 @@ import {
   logicalDateOf,
   parseIsoDate,
   toIsoDate,
+  monthEndOf,
+  monthStartOf,
   weekStartOf,
 } from './date'
 
@@ -107,5 +109,18 @@ describe('weekdayOf', () => {
     expect(isWeekday('SAT')).toBe(true)
     expect(isWeekday('sat')).toBe(false)
     expect(isWeekday(6)).toBe(false)
+  })
+})
+
+describe('monthStartOf / monthEndOf', () => {
+  it('returns the first and last day of the month', () => {
+    expect(monthStartOf('2026-11-27')).toBe('2026-11-01')
+    expect(monthEndOf('2026-11-27')).toBe('2026-11-30')
+    expect(monthEndOf('2026-12-01')).toBe('2026-12-31')
+  })
+
+  it('handles February in leap and common years', () => {
+    expect(monthEndOf('2028-02-10')).toBe('2028-02-29')
+    expect(monthEndOf('2027-02-10')).toBe('2027-02-28')
   })
 })

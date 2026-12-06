@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { addDays, parseIsoDate, weekStartOf, type IsoDate } from '@shared/domain/date'
-import { evaluateDay, indexLogs, isActiveOn, weekCountThrough, type DayStatus } from '@shared/domain/evaluate'
+import {
+  evaluateDay,
+  indexLogs,
+  isActiveOn,
+  monthCountThrough,
+  weekCountThrough,
+  type DayStatus,
+} from '@shared/domain/evaluate'
 import type { Habit, HabitLog, LogValue } from '@shared/domain/habit'
 import { useApi } from '../api/useApi'
 import { StatusPill } from '../components/StatusPill'
@@ -27,7 +34,11 @@ function selectedDate(param: string | null, current: IsoDate): IsoDate {
   return param > current ? current : (param as IsoDate)
 }
 
-function LogControl({ weekCount, ...props }: LogControlProps & { weekCount: number }) {
+function LogControl({
+  weekCount,
+  monthCount,
+  ...props
+}: LogControlProps & { weekCount: number; monthCount: number }) {
   switch (props.habit.target.type) {
     case 'DAILY_CHECK':
       return <CheckControl {...props} />
@@ -36,6 +47,8 @@ function LogControl({ weekCount, ...props }: LogControlProps & { weekCount: numb
     case 'WEEKLY_LIMIT':
     case 'WEEKLY_GOAL':
       return <CounterControl {...props} weekCount={weekCount} />
+    case 'MONTHLY_GOAL':
+      return <CounterControl {...props} monthCount={monthCount} />
     case 'TARGET_TIME':
       return <TimeControl {...props} />
     case 'DAILY_SCALE':
@@ -48,6 +61,7 @@ interface Row {
   value: LogValue | undefined
   status: DayStatus
   weekCount: number
+  monthCount: number
 }
 
 /** Log every habit for one day (today by default; `?date=YYYY-MM-DD` for past days). */
@@ -99,11 +113,12 @@ export function TodayPage() {
         value: index.get(date),
         status: evaluateDay(habit, index, date, current),
         weekCount: weekCountThrough(index, date),
+        monthCount: monthCountThrough(index, date),
       }
     })
   const count = (status: DayStatus) => rows.filter((row) => row.status === status).length
 
-  const renderRow = ({ habit, value, status, weekCount }: Row) => (
+  const renderRow = ({ habit, value, status, weekCount, monthCount }: Row) => (
     <li key={habit.id} className={`today-row row-${status}`}>
       <div className="today-habit">
         <Link to={`/habits/${habit.id}`} className="habit-name">
@@ -120,6 +135,7 @@ export function TodayPage() {
           date={date}
           value={value}
           weekCount={weekCount}
+          monthCount={monthCount}
           onSet={(next) => void write(() => api.logs.set({ habitId: habit.id, date, value: next }))}
           onClear={() => void write(() => api.logs.clear(habit.id, date))}
         />

@@ -1,4 +1,4 @@
-import { addDays, eachDay, weekStartOf, type IsoDate } from './date'
+import { addDays, eachDay, monthEndOf, monthStartOf, weekStartOf, type IsoDate } from './date'
 import { evaluateDay, type DayStatus, type LogIndex } from './evaluate'
 import { goalOn, type Habit, type ScaleLevel } from './habit'
 import { minutesFromGoal } from './time'
@@ -11,16 +11,19 @@ function lastScoredDay(habit: Habit, today: IsoDate): IsoDate {
   return today
 }
 
-/** Weekly goals are measured in weeks; every other habit in days. */
-export type StreakUnit = 'day' | 'week'
+/** Weekly goals are measured in weeks, monthly goals in months; every other habit in days. */
+export type StreakUnit = 'day' | 'week' | 'month'
 
 export function streakUnit(habit: Habit): StreakUnit {
-  return habit.target.type === 'WEEKLY_GOAL' ? 'week' : 'day'
+  if (habit.target.type === 'WEEKLY_GOAL') return 'week'
+  if (habit.target.type === 'MONTHLY_GOAL') return 'month'
+  return 'day'
 }
 
 /**
- * The status of each period (day, or Monday–Sunday week for weekly goals) from `from` to `to`,
- * oldest first. A week takes the status of its last day inside the range.
+ * The status of each period (day, Monday–Sunday week for weekly goals, or calendar month for
+ * monthly goals) from `from` to `to`, oldest first. A period takes the status of its last day
+ * inside the range.
  */
 function periodStatuses(
   habit: Habit,
@@ -29,17 +32,20 @@ function periodStatuses(
   to: IsoDate,
   today: IsoDate,
 ): DayStatus[] {
-  if (streakUnit(habit) === 'day') return eachDay(from, to).map((day) => evaluateDay(habit, logs, day, today))
+  const unit = streakUnit(habit)
+  if (unit === 'day') return eachDay(from, to).map((day) => evaluateDay(habit, logs, day, today))
   const statuses: DayStatus[] = []
-  for (let week = weekStartOf(from); week <= to; week = addDays(week, 7)) {
-    const weekEnd = addDays(week, 6)
-    statuses.push(evaluateDay(habit, logs, weekEnd < to ? weekEnd : to, today))
+  let start = unit === 'week' ? weekStartOf(from) : monthStartOf(from)
+  while (start <= to) {
+    const end = unit === 'week' ? addDays(start, 6) : monthEndOf(start)
+    statuses.push(evaluateDay(habit, logs, end < to ? end : to, today))
+    start = addDays(end, 1)
   }
   return statuses
 }
 
 /**
- * Consecutive successful periods (days, or weeks for weekly goals) ending now. A pending
+ * Consecutive successful periods (days, weeks or months) ending now. A pending
  * current period is skipped, so the streak stays alive until it is over. Scale habits
  * without a rule have no streak (0).
  */
@@ -73,7 +79,7 @@ export interface SuccessRate {
   scored: number
   /** successes / scored, from 0 to 1. `null` when nothing was scored. */
   rate: number | null
-  /** What was counted: days, or weeks for weekly goals. */
+  /** What was counted: days, weeks (weekly goals) or months (monthly goals). */
   unit: StreakUnit
 }
 

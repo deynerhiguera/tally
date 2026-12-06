@@ -1,4 +1,4 @@
-import { addDays, eachDay, weekStartOf, type IsoDate } from './date'
+import { addDays, eachDay, monthEndOf, monthStartOf, weekStartOf, type IsoDate } from './date'
 import { goalOn, isScheduledOn, meetsScaleRule, type Habit, type HabitLog, type LogValue } from './habit'
 import { isOnTime } from './time'
 
@@ -37,6 +37,11 @@ export function weekCountThrough(logs: LogIndex, date: IsoDate): number {
   return eachDay(weekStartOf(date), date).reduce((sum, day) => sum + countOn(logs, day), 0)
 }
 
+/** Monthly-goal total from the first of the month up to and including `date`. */
+export function monthCountThrough(logs: LogIndex, date: IsoDate): number {
+  return eachDay(monthStartOf(date), date).reduce((sum, day) => sum + countOn(logs, day), 0)
+}
+
 /** True when the habit applies on `date`: started, not archived, and scheduled that weekday. */
 export function isActiveOn(habit: Habit, date: IsoDate): boolean {
   return (
@@ -54,6 +59,7 @@ export function isActiveOn(habit: Habit, date: IsoDate): boolean {
  * - Weekly limit: the week total up to that day ≤ max (weeks start Monday).
  * - Weekly goal: every day of a week shares the week's result. Success once the week total
  *   reaches min; until the week is over it is pending; a finished week below min fails.
+ * - Monthly goal: the same, per calendar month.
  * - Target time: at or before the goal → success; not logged → miss (pending today).
  * - Daily scale: with a rule, scored like a check; without one, only tracked.
  */
@@ -80,6 +86,11 @@ export function evaluateDay(habit: Habit, logs: LogIndex, date: IsoDate, today: 
       const weekEnd = addDays(weekStartOf(date), 6)
       if (weekCountThrough(logs, weekEnd < today ? weekEnd : today) >= target.min) return 'success'
       return weekEnd >= today ? 'pending' : 'fail'
+    }
+    case 'MONTHLY_GOAL': {
+      const monthEnd = monthEndOf(date)
+      if (monthCountThrough(logs, monthEnd < today ? monthEnd : today) >= target.min) return 'success'
+      return monthEnd >= today ? 'pending' : 'fail'
     }
     case 'TARGET_TIME': {
       const logged = valueOf(logs, date, 'TIME')

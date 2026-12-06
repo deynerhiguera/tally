@@ -83,7 +83,7 @@ function formFromHabit(habit: Habit): FormState {
   }
   const target = habit.target
   if (target.type === 'DAILY_LIMIT' || target.type === 'WEEKLY_LIMIT') form.max = String(target.max)
-  if (target.type === 'WEEKLY_GOAL') form.min = String(target.min)
+  if (target.type === 'WEEKLY_GOAL' || target.type === 'MONTHLY_GOAL') form.min = String(target.min)
   if (target.type === 'TARGET_TIME') {
     form.goal = target.goal
     form.goalByDay = { ...target.goalByDay }
@@ -107,7 +107,8 @@ function targetFromForm(form: FormState): HabitTarget {
     case 'WEEKLY_LIMIT':
       return { type: form.targetType, max: form.max === '' ? NaN : Number(form.max) }
     case 'WEEKLY_GOAL':
-      return { type: 'WEEKLY_GOAL', min: form.min === '' ? NaN : Number(form.min) }
+    case 'MONTHLY_GOAL':
+      return { type: form.targetType, min: form.min === '' ? NaN : Number(form.min) }
     case 'TARGET_TIME': {
       const target: HabitTarget = { type: 'TARGET_TIME', goal: form.goal as never }
       if (form.perDayGoals) {
@@ -266,9 +267,9 @@ export function HabitFormPage() {
           </label>
         )}
 
-        {form.targetType === 'WEEKLY_GOAL' && (
+        {(form.targetType === 'WEEKLY_GOAL' || form.targetType === 'MONTHLY_GOAL') && (
           <label className="field">
-            <span>At least, per week</span>
+            <span>{form.targetType === 'MONTHLY_GOAL' ? 'At least, per month' : 'At least, per week'}</span>
             <input
               type="number"
               min={1}

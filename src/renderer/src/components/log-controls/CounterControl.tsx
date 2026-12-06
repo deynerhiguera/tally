@@ -4,18 +4,26 @@ import type { LogControlProps } from './types'
 interface CounterControlProps extends LogControlProps {
   /** Weekly limits and goals: total for the week up to the selected day. */
   weekCount?: number
+  /** Monthly goals: total for the month up to the selected day. */
+  monthCount?: number
 }
 
-export function CounterControl({ habit, value, onSet, onClear, weekCount }: CounterControlProps) {
+export function CounterControl({ habit, value, onSet, onClear, weekCount, monthCount }: CounterControlProps) {
   const count = value?.type === 'COUNT' ? value.count : 0
   const target = habit.target
-  // The number shown after "of": the limit, or the weekly goal.
+  // The number shown after "of": the limit, or the weekly or monthly goal.
   const max =
     target.type === 'DAILY_LIMIT' || target.type === 'WEEKLY_LIMIT'
       ? target.max
-      : target.type === 'WEEKLY_GOAL'
+      : target.type === 'WEEKLY_GOAL' || target.type === 'MONTHLY_GOAL'
         ? target.min
         : 0
+  const progress =
+    monthCount !== undefined
+      ? `${monthCount} of ${max} this month`
+      : weekCount !== undefined
+        ? `${weekCount} of ${max} this week`
+        : `of ${max} today`
   // Changing the count keeps the note; going back to 0 removes the log (and its note).
   const setCount = (next: number) =>
     next <= 0 ? onClear() : onSet(withNote({ type: 'COUNT', count: next }, value?.note))
@@ -42,9 +50,7 @@ export function CounterControl({ habit, value, onSet, onClear, weekCount }: Coun
       >
         +
       </button>
-      <span className="muted">
-        {weekCount === undefined ? `of ${max} today` : `${weekCount} of ${max} this week`}
-      </span>
+      <span className="muted">{progress}</span>
     </div>
   )
 }
