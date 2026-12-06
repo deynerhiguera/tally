@@ -23,6 +23,13 @@ describe('statusLabel', () => {
     expect(statusLabel(goal, 'fail')).toBe('Goal missed')
   })
 
+  it('words monthly goals the same way', () => {
+    const goal: HabitTarget = { type: 'MONTHLY_GOAL', min: 1 }
+    expect(statusLabel(goal, 'success')).toBe('Goal reached')
+    expect(statusLabel(goal, 'pending')).toBe('In progress')
+    expect(statusLabel(goal, 'fail')).toBe('Goal missed')
+  })
+
   it('covers the remaining statuses', () => {
     expect(statusLabel(check, 'tracked')).toBe('Logged')
     expect(statusLabel(check, 'untracked')).toBe('Not logged')

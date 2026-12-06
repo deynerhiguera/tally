@@ -7,6 +7,7 @@ describe('describeTarget', () => {
     [{ type: 'DAILY_LIMIT', max: 1 }, 'At most 1 per day'],
     [{ type: 'WEEKLY_LIMIT', max: 1 }, 'At most 1 per week'],
     [{ type: 'WEEKLY_GOAL', min: 3 }, 'At least 3 per week'],
+    [{ type: 'MONTHLY_GOAL', min: 1 }, 'At least 1 per month'],
     [{ type: 'TARGET_TIME', goal: '05:00' }, 'By 05:00'],
     [
       { type: 'TARGET_TIME', goal: '22:00', goalByDay: { FRI: '23:30', SAT: '23:30' } },

@@ -6,6 +6,7 @@ export const TARGET_TYPE_LABEL: Record<HabitTargetType, string> = {
   DAILY_LIMIT: 'Daily limit',
   WEEKLY_LIMIT: 'Weekly limit',
   WEEKLY_GOAL: 'Weekly goal',
+  MONTHLY_GOAL: 'Monthly goal',
   TARGET_TIME: 'Target time',
   DAILY_SCALE: 'Daily scale 1–5',
 }
@@ -36,6 +37,8 @@ export function describeTarget(target: HabitTarget): string {
       return `At most ${target.max} per week`
     case 'WEEKLY_GOAL':
       return `At least ${target.min} per week`
+    case 'MONTHLY_GOAL':
+      return `At least ${target.min} per month`
     case 'TARGET_TIME': {
       const exceptions = groupDaysByTime(target.goalByDay)
       return [`By ${target.goal}`, ...exceptions.map(([time, days]) => `${formatDays(days)} ${time}`)].join(
