@@ -130,6 +130,8 @@ Each habit has a **kind** and a **target type**:
 | Daily check  | done / not done     | done (BUILD)                                                |
 | Daily limit  | count               | count ≤ N that day                                          |
 | Weekly limit | count               | week total ≤ N (weeks start Monday)                         |
+| Weekly goal  | count               | week total ≥ N (streaks count weeks)                        |
+| Monthly goal | count               | calendar month total ≥ N (streaks count months)             |
 | Target time  | `HH:mm`             | at or before the goal; show minutes early/late              |
 | Daily scale  | 1–5 + optional note | matches optional "good if ≤/≥ X" rule; no rule → trend only |
 
@@ -156,6 +158,8 @@ A habit can have an optional `description` (≤ `MAX_DESCRIPTION_LENGTH` = 1000 
 Every logged value can carry an optional `note` (`withNote(value, note)` sets or removes it). Controls keep the note when the value changes; clearing a log removes it. Today shows a **Note** button per habit (scale habits keep their own note field).
 
 Weekly goals are scored per week: a week is `success` once its total reaches N (all its days, even days without a log), `pending` while the week is still open, and `fail` once it ends below N. Streaks and success rates for weekly goals count **weeks** (`streakUnit(habit)` returns `'week'`); the UI uses that unit in labels.
+
+Monthly goals work the same way per calendar month (`monthStartOf` / `monthEndOf`, `monthCountThrough`): `streakUnit` returns `'month'`, Today and the menu bar show "x of N this month".
 
 Weekly limits are scored per day: a day fails when the week total up to that day is over the limit, so the rest of that week shows as failed. Limits within range today are `pending`; going over fails at once.
 
