@@ -1,0 +1,467 @@
+import { z } from 'zod'
+import type { HabitInput } from '@shared/api/habit-repository'
+import { InvalidInputError, parseDate, parseHabitInput, parseLogValue } from '@shared/api/parse'
+import { addDays, logicalDateOf, WEEKDAYS, type IsoDate } from '@shared/domain/date'
+import {
+  evaluateDay,
+  indexLogs,
+  isActiveOn,
+  monthCountThrough,
+  weekCountThrough,
+  type DayStatus,
+} from '@shared/domain/evaluate'
+import { AREAS, goalOn, LOG_VALUE_TYPE, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
+import { bestStreak, currentStreak, streakUnit, successRate } from '@shared/domain/stats'
+import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
+import type { HabitStore } from '../main/db/habit-store'
+import type { DataSourceName, WithStore } from './store-access'
+
+/** One MCP tool: its schema, how Claude should treat it, and what it does. */
+export interface TallyTool {
+  name: string
+  title: string
+  description: string
+  inputSchema: z.ZodRawShape
+  /** True when the tool only reads data. */
+  readOnly: boolean
+  run(args: Record<string, unknown>): unknown
+}
+
+const dateArg = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .describe('YYYY-MM-DD. Defaults to the current habit day (before 04:00 counts as the previous day).')
+const habitArg = z
+  .string()
+  .min(1)
+  .describe('Habit id, or its name (case-insensitive; a unique part of the name also works).')
+
+const targetSchema = z
+  .discriminatedUnion('type', [
+    z.object({ type: z.literal('DAILY_CHECK') }),
+    z.object({ type: z.literal('DAILY_LIMIT'), max: z.number().int().min(0) }),
+    z.object({ type: z.literal('WEEKLY_LIMIT'), max: z.number().int().min(0) }),
+    z.object({ type: z.literal('WEEKLY_GOAL'), min: z.number().int().min(1) }),
+    z.object({ type: z.literal('MONTHLY_GOAL'), min: z.number().int().min(1) }),
+    z.object({
+      type: z.literal('TARGET_TIME'),
+      goal: z.string().describe('HH:mm, success at or before it'),
+      goalByDay: z
+        .record(z.enum(WEEKDAYS), z.string())
+        .optional()
+        .describe('Different goal on some weekdays'),
+    }),
+    z.object({
+      type: z.literal('DAILY_SCALE'),
+      rule: z
+        .object({ op: z.enum(['lte', 'gte']), value: z.number().int().min(1).max(5) })
+        .optional()
+        .describe('Good day when the level is ≤ or ≥ value. Without a rule the habit only tracks a trend.'),
+    }),
+  ])
+  .describe('What the habit measures. The target type cannot change after the habit is created.')
+
+const habitFields = {
+  kind: z
+    .enum(['BUILD', 'BREAK'])
+    .describe('BUILD: something to do. BREAK: something to keep inside a limit.'),
+  activeDays: z
+    .array(z.enum(WEEKDAYS))
+    .nullable()
+    .describe('Weekdays the habit applies to. null or all seven days means every day.'),
+  description: z
+    .string()
+    .max(1000)
+    .nullable()
+    .describe('Free text shown on the habit page. null removes it.'),
+  area: z.enum(AREAS).nullable().describe('Life area used to group habits. null removes it.'),
+}
+
+const STATUS_TEXT: Record<DayStatus, string> = {
+  success: 'success',
+  fail: 'fail',
+  pending: 'pending (still open)',
+  tracked: 'logged (trend only)',
+  untracked: 'not logged (trend only)',
+  inactive: 'not active that day',
+  future: 'future',
+}
+
+/** Finds a habit by id, exact name, or a unique part of its name. Prefers habits that aren't archived. */
+export function resolveHabit(habits: readonly Habit[], query: string): Habit {
+  const byId = habits.find((habit) => habit.id === query)
+  if (byId) return byId
+  const needle = query.trim().toLowerCase()
+  const pick = (matches: Habit[]): Habit | undefined => {
+    const live = matches.filter((habit) => habit.archivedDate === undefined)
+    if (live.length === 1) return live[0]
+    if (live.length === 0 && matches.length === 1) return matches[0]
+    return undefined
+  }
+  const exact = habits.filter((habit) => habit.name.toLowerCase() === needle)
+  const partial = habits.filter((habit) => habit.name.toLowerCase().includes(needle))
+  const found = pick(exact) ?? pick(partial)
+  if (found) return found
+  if (partial.length === 0) {
+    throw new InvalidInputError(`No habit matches "${query}". Use tally_list_habits to see the names.`)
+  }
+  const names = partial.map((habit) => `"${habit.name}" (${habit.id})`).join(', ')
+  throw new InvalidInputError(`"${query}" matches several habits: ${names}. Use the id.`)
+}
+
+function describeTarget(habit: Habit): string {
+  const target = habit.target
+  switch (target.type) {
+    case 'DAILY_CHECK':
+      return 'daily check'
+    case 'DAILY_LIMIT':
+      return `at most ${target.max} per day`
+    case 'WEEKLY_LIMIT':
+      return `at most ${target.max} per week`
+    case 'WEEKLY_GOAL':
+      return `at least ${target.min} per week`
+    case 'MONTHLY_GOAL':
+      return `at least ${target.min} per month`
+    case 'TARGET_TIME':
+      return `by ${target.goal}${target.goalByDay ? ` (per day: ${JSON.stringify(target.goalByDay)})` : ''}`
+    case 'DAILY_SCALE':
+      return target.rule
+        ? `scale 1–5, good if ${target.rule.op === 'lte' ? '≤' : '≥'} ${target.rule.value}`
+        : 'scale 1–5'
+  }
+}
+
+function summarizeHabit(habit: Habit) {
+  return {
+    id: habit.id,
+    name: habit.name,
+    kind: habit.kind,
+    target: habit.target,
+    targetText: describeTarget(habit),
+    logValue: LOG_VALUE_TYPE[habit.target.type],
+    startDate: habit.startDate,
+    ...(habit.archivedDate !== undefined && { archivedDate: habit.archivedDate }),
+    ...(habit.activeDays !== undefined && { activeDays: habit.activeDays }),
+    ...(habit.area !== undefined && { area: habit.area }),
+    ...(habit.description !== undefined && { description: habit.description }),
+  }
+}
+
+/** Progress text for a day, like "2 of 3 this week" or "12 min late". */
+function progressOn(habit: Habit, logs: ReturnType<typeof indexLogs>, date: IsoDate): string | undefined {
+  const target = habit.target
+  const value = logs.get(date)
+  switch (target.type) {
+    case 'DAILY_LIMIT':
+      return `${value?.type === 'COUNT' ? value.count : 0} of ${target.max} today`
+    case 'WEEKLY_LIMIT':
+      return `${weekCountThrough(logs, date)} of ${target.max} this week`
+    case 'WEEKLY_GOAL':
+      return `${weekCountThrough(logs, date)} of ${target.min} this week`
+    case 'MONTHLY_GOAL':
+      return `${monthCountThrough(logs, date)} of ${target.min} this month`
+    case 'TARGET_TIME':
+      return value?.type === 'TIME'
+        ? formatMinutesFromGoal(minutesFromGoal(value.time, goalOn(target, date)))
+        : undefined
+    default:
+      return undefined
+  }
+}
+
+/** Turns the friendly log arguments into a log value for this habit's target type. */
+function logValueFor(habit: Habit, args: Record<string, unknown>): LogValue {
+  const type = LOG_VALUE_TYPE[habit.target.type]
+  const field = { CHECK: 'done', COUNT: 'count', TIME: 'time', SCALE: 'level' }[type]
+  const given = args[field] ?? (type === 'CHECK' ? true : undefined)
+  if (given === undefined) {
+    throw new InvalidInputError(`"${habit.name}" is ${describeTarget(habit)}: pass "${field}".`)
+  }
+  return parseLogValue({ type, [field]: given, note: args['note'] })
+}
+
+function habitInputFrom(habit: Habit): HabitInput {
+  return {
+    name: habit.name,
+    kind: habit.kind,
+    target: habit.target,
+    startDate: habit.startDate,
+    ...(habit.activeDays !== undefined && { activeDays: habit.activeDays }),
+    ...(habit.description !== undefined && { description: habit.description }),
+    ...(habit.area !== undefined && { area: habit.area }),
+  }
+}
+
+/** Errors go back to Claude as a tool error with the message, never as a crash. */
+export function toToolResult(tool: TallyTool, args: Record<string, unknown>) {
+  try {
+    const result = tool.run(args)
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return { content: [{ type: 'text' as const, text: message }], isError: true }
+  }
+}
+
+/** The tools the Tally MCP server offers. `withStore` opens the right database for each call. */
+export function createTallyTools(withStore: WithStore, now: () => Date = () => new Date()): TallyTool[] {
+  const today = () => logicalDateOf(now())
+  const dateOr = (value: unknown) => (value === undefined ? today() : parseDate(value))
+  const read = <T>(fn: (store: HabitStore, source: DataSourceName) => T) =>
+    withStore((store, source) => ({ dataSource: source, ...fn(store, source) }))
+  const find = (store: HabitStore, query: unknown) => resolveHabit(store.listHabits(), String(query))
+
+  return [
+    {
+      name: 'tally_get_day',
+      title: 'Habits for a day',
+      description:
+        "Every habit active on a day (today by default) with its status, what was logged, and progress such as '2 of 3 this week'. Use it to answer 'how am I doing today' or before logging.",
+      inputSchema: { date: dateArg.optional() },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const date = dateOr(args['date'])
+          const current = today()
+          const logs = store.listLogsInRange(addDays(date, -31), date)
+          const habits = store
+            .listHabits()
+            .filter((habit) => isActiveOn(habit, date))
+            .map((habit) => {
+              const index = indexLogs(logs.filter((log) => log.habitId === habit.id))
+              const status = evaluateDay(habit, index, date, current)
+              const value = index.get(date)
+              const progress = progressOn(habit, index, date)
+              return {
+                id: habit.id,
+                name: habit.name,
+                ...(habit.area !== undefined && { area: habit.area }),
+                kind: habit.kind,
+                targetText: describeTarget(habit),
+                status: STATUS_TEXT[status],
+                ...(value !== undefined && { logged: value }),
+                ...(progress !== undefined && { progress }),
+              }
+            })
+          const count = (status: string) => habits.filter((habit) => habit.status === status).length
+          return {
+            date,
+            isToday: date === current,
+            summary: { success: count('success'), fail: count('fail'), pending: count(STATUS_TEXT.pending) },
+            habits,
+          }
+        }),
+    },
+    {
+      name: 'tally_list_habits',
+      title: 'List habits',
+      description: 'All habits in display order with their target, schedule, area and description.',
+      inputSchema: {
+        includeArchived: z.boolean().optional().describe('Also list archived habits. Default false.'),
+      },
+      readOnly: true,
+      run: (args) =>
+        read((store) => ({
+          habits: store
+            .listHabits()
+            .filter((habit) => args['includeArchived'] === true || habit.archivedDate === undefined)
+            .map(summarizeHabit),
+        })),
+    },
+    {
+      name: 'tally_get_habit_stats',
+      title: 'Habit stats',
+      description:
+        'Streaks, success rates (last 30 days and all time) and recent logs for one habit. Weekly goals count weeks, monthly goals months, other habits days.',
+      inputSchema: {
+        habit: habitArg,
+        days: z
+          .number()
+          .int()
+          .min(1)
+          .max(366)
+          .optional()
+          .describe('How many recent days of logs to include. Default 14.'),
+      },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const habit = find(store, args['habit'])
+          const current = today()
+          const end =
+            habit.archivedDate !== undefined && habit.archivedDate <= current
+              ? addDays(habit.archivedDate, -1)
+              : current
+          const logs = store.listLogsForHabit(habit.id)
+          const index = indexLogs(logs)
+          const days = typeof args['days'] === 'number' ? args['days'] : 14
+          const since = addDays(end, -(days - 1))
+          return {
+            habit: summarizeHabit(habit),
+            unit: streakUnit(habit),
+            currentStreak: currentStreak(habit, index, current),
+            bestStreak: bestStreak(habit, index, current),
+            last30Days: successRate(habit, index, addDays(end, -29), end, current),
+            allTime: successRate(habit, index, habit.startDate, end, current),
+            recentLogs: logs.filter((log) => log.date >= since).map(({ date, value }) => ({ date, value })),
+          }
+        }),
+    },
+    {
+      name: 'tally_get_logs',
+      title: 'Logs in a date range',
+      description:
+        'Every log from one date to another (inclusive), optionally for one habit only. At most 366 days.',
+      inputSchema: { from: dateArg, to: dateArg, habit: habitArg.optional() },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const from = parseDate(args['from'], 'from')
+          const to = parseDate(args['to'], 'to')
+          if (from > to) throw new InvalidInputError('from must be on or before to.')
+          if (addDays(from, 365) < to) throw new InvalidInputError('Ask for at most 366 days at a time.')
+          const habits = store.listHabits()
+          const only = args['habit'] === undefined ? undefined : resolveHabit(habits, String(args['habit']))
+          const names = new Map(habits.map((habit) => [habit.id, habit.name]))
+          const logs: HabitLog[] = store
+            .listLogsInRange(from, to)
+            .filter((log) => only === undefined || log.habitId === only.id)
+          return { from, to, logs: logs.map((log) => ({ ...log, habit: names.get(log.habitId) })) }
+        }),
+    },
+    {
+      name: 'tally_log',
+      title: 'Log a habit',
+      description:
+        "Logs a habit for a day (today by default), replacing what was logged that day. Pass the field that matches the habit: done (daily check, default true), count (limits and goals: the day's total, not an increment), time (HH:mm, target time; before 04:00 belongs to the previous day), level (1–5, scale). A note is optional.",
+      inputSchema: {
+        habit: habitArg,
+        date: dateArg.optional(),
+        done: z.boolean().optional(),
+        count: z.number().int().min(0).max(999).optional(),
+        time: z.string().optional().describe('HH:mm'),
+        level: z.number().int().min(1).max(5).optional(),
+        note: z.string().max(500).optional(),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const date = dateOr(args['date'])
+          if (date > today()) throw new InvalidInputError('You can only log today or past days.')
+          if (!isActiveOn(habit, date)) {
+            throw new InvalidInputError(
+              `"${habit.name}" is not active on ${date} (start date, archive or schedule).`,
+            )
+          }
+          const value = logValueFor(habit, args)
+          store.setLog({ habitId: habit.id, date, value })
+          const index = indexLogs(store.listLogsForHabit(habit.id))
+          const progress = progressOn(habit, index, date)
+          return {
+            dataSource: source,
+            habit: habit.name,
+            date,
+            logged: value,
+            status: STATUS_TEXT[evaluateDay(habit, index, date, today())],
+            ...(progress !== undefined && { progress }),
+          }
+        }),
+    },
+    {
+      name: 'tally_clear_log',
+      title: 'Clear a log',
+      description: 'Removes what was logged for a habit on a day (today by default), with its note.',
+      inputSchema: { habit: habitArg, date: dateArg.optional() },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const date = dateOr(args['date'])
+          store.clearLog(habit.id, date)
+          return { dataSource: source, habit: habit.name, date, cleared: true }
+        }),
+    },
+    {
+      name: 'tally_create_habit',
+      title: 'Create a habit',
+      description:
+        'Creates a habit. Pick the target carefully: its type cannot change later (archive and create a new habit instead).',
+      inputSchema: {
+        name: z.string().min(1).max(80),
+        target: targetSchema,
+        startDate: dateArg.optional(),
+        kind: habitFields.kind
+          .optional()
+          .describe('Defaults to BREAK for limits and BUILD for everything else.'),
+        activeDays: habitFields.activeDays.optional(),
+        description: habitFields.description.optional(),
+        area: habitFields.area.optional(),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const target = args['target'] as { type?: string } | undefined
+          const kind = args['kind'] ?? (target?.type?.endsWith('_LIMIT') ? 'BREAK' : 'BUILD')
+          const input = parseHabitInput({ ...args, kind, startDate: args['startDate'] ?? today() })
+          return { dataSource: source, created: summarizeHabit(store.createHabit(input)) }
+        }),
+    },
+    {
+      name: 'tally_update_habit',
+      title: 'Edit a habit',
+      description:
+        'Changes some fields of a habit; fields left out keep their value. The target can be edited (e.g. a new limit) but not its type. Changing a target re-scores past days too.',
+      inputSchema: {
+        habit: habitArg,
+        name: z.string().min(1).max(80).optional(),
+        target: targetSchema.optional(),
+        startDate: dateArg.optional(),
+        kind: habitFields.kind.optional(),
+        activeDays: habitFields.activeDays.optional(),
+        description: habitFields.description.optional(),
+        area: habitFields.area.optional(),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const changes = Object.fromEntries(
+            ['name', 'target', 'startDate', 'kind', 'activeDays', 'description', 'area'].flatMap((key) =>
+              args[key] === undefined ? [] : [[key, args[key]]],
+            ),
+          )
+          const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
+          return { dataSource: source, updated: summarizeHabit(store.updateHabit(habit.id, input)) }
+        }),
+    },
+    {
+      name: 'tally_archive_habit',
+      title: 'Archive a habit',
+      description:
+        'Archives a habit from a date on (today by default). Its history is kept and it can be unarchived. Days from that date on are no longer tracked.',
+      inputSchema: { habit: habitArg, date: dateArg.optional() },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          return {
+            dataSource: source,
+            archived: summarizeHabit(store.archiveHabit(habit.id, dateOr(args['date']))),
+          }
+        }),
+    },
+    {
+      name: 'tally_unarchive_habit',
+      title: 'Unarchive a habit',
+      description: 'Brings an archived habit back.',
+      inputSchema: { habit: habitArg },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          return { dataSource: source, unarchived: summarizeHabit(store.unarchiveHabit(habit.id)) }
+        }),
+    },
+  ]
+}

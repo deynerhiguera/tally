@@ -1,0 +1,261 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Habit } from '@shared/domain/habit'
+import { openDatabase } from '../main/db/database'
+import { HabitStore } from '../main/db/habit-store'
+import { createStoreAccess } from './store-access'
+import { createTallyTools, resolveHabit, toToolResult, type TallyTool } from './tally-tools'
+
+// Friday 2026-11-27, 10:00.
+const now = () => new Date(2026, 10, 27, 10, 0)
+let dir: string
+let tools: Map<string, TallyTool>
+
+/** Runs a tool and returns its result as Claude would read it. */
+function call(name: string, args: Record<string, unknown> = {}) {
+  const tool = tools.get(name)
+  if (!tool) throw new Error(`No tool ${name}`)
+  const result = toToolResult(tool, args)
+  const text = result.content[0]?.text ?? ''
+  return 'isError' in result ? { error: text } : JSON.parse(text)
+}
+
+function seed(file: string) {
+  const db = openDatabase(join(dir, file))
+  const store = new HabitStore(db, now)
+  const anki = store.createHabit({
+    name: 'Anki review',
+    kind: 'BUILD',
+    target: { type: 'DAILY_CHECK' },
+    startDate: '2026-11-01',
+  })
+  store.createHabit({
+    name: 'Basketball',
+    kind: 'BUILD',
+    target: { type: 'WEEKLY_GOAL', min: 3 },
+    startDate: '2026-11-01',
+    area: 'ATHLETE',
+  })
+  store.createHabit({
+    name: 'YouTube video',
+    kind: 'BUILD',
+    target: { type: 'MONTHLY_GOAL', min: 1 },
+    startDate: '2026-11-01',
+  })
+  store.createHabit({
+    name: 'Sweets',
+    kind: 'BREAK',
+    target: { type: 'WEEKLY_LIMIT', max: 2 },
+    startDate: '2026-11-01',
+  })
+  store.createHabit({
+    name: 'Wake up',
+    kind: 'BUILD',
+    target: { type: 'TARGET_TIME', goal: '05:30' },
+    startDate: '2026-11-01',
+  })
+  store.createHabit({
+    name: 'Stress',
+    kind: 'BUILD',
+    target: { type: 'DAILY_SCALE' },
+    startDate: '2026-11-01',
+  })
+  store.setLog({ habitId: anki.id, date: '2026-11-25', value: { type: 'CHECK', done: true } })
+  store.setLog({ habitId: anki.id, date: '2026-11-26', value: { type: 'CHECK', done: true } })
+  db.close()
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tally-mcp-'))
+  seed('tally.db')
+  tools = new Map(createTallyTools(createStoreAccess(dir, now), now).map((tool) => [tool.name, tool]))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('resolveHabit', () => {
+  const habit = (id: string, name: string, archivedDate?: string): Habit => ({
+    id,
+    name,
+    kind: 'BUILD',
+    target: { type: 'DAILY_CHECK' },
+    startDate: '2026-11-01',
+    ...(archivedDate && { archivedDate: archivedDate as Habit['startDate'] }),
+  })
+  const habits = [
+    habit('a', 'Gym'),
+    habit('b', 'Gym stretching'),
+    habit('c', 'YouTube video', '2026-12-01'),
+    habit('d', 'YouTube video'),
+    habit('e', 'Old thing', '2026-10-01'),
+  ]
+
+  it('finds by id, exact name and a unique part of the name', () => {
+    expect(resolveHabit(habits, 'b').name).toBe('Gym stretching')
+    expect(resolveHabit(habits, 'gym').id).toBe('a')
+    expect(resolveHabit(habits, 'stretch').id).toBe('b')
+  })
+
+  it('prefers the habit that is not archived', () => {
+    expect(resolveHabit(habits, 'youtube').id).toBe('d')
+  })
+
+  it('still finds an archived habit when it is the only match', () => {
+    expect(resolveHabit(habits, 'old').id).toBe('e')
+  })
+
+  it('explains missing and ambiguous matches', () => {
+    expect(() => resolveHabit(habits, 'swim')).toThrow('No habit matches "swim"')
+    expect(() => resolveHabit([habit('x', 'Read a book'), habit('y', 'Read news')], 'read')).toThrow(
+      'matches several habits',
+    )
+  })
+})
+
+describe('read tools', () => {
+  it('lists the habits of today with status and progress', () => {
+    const day = call('tally_get_day')
+    expect(day).toMatchObject({ date: '2026-11-27', isToday: true, dataSource: 'real' })
+    const byName = Object.fromEntries(day.habits.map((h: { name: string }) => [h.name, h]))
+    expect(byName['Anki review']).toMatchObject({ status: 'pending (still open)' })
+    expect(byName['Basketball']).toMatchObject({ progress: '0 of 3 this week', area: 'ATHLETE' })
+    expect(byName['YouTube video']).toMatchObject({ progress: '0 of 1 this month' })
+    expect(byName['Sweets']).toMatchObject({ progress: '0 of 2 this week' })
+  })
+
+  it('shows a past day', () => {
+    const day = call('tally_get_day', { date: '2026-11-26' })
+    expect(day.isToday).toBe(false)
+    expect(day.habits[0]).toMatchObject({
+      name: 'Anki review',
+      status: 'success',
+      logged: { type: 'CHECK', done: true },
+    })
+  })
+
+  it('lists habits, with archived ones only when asked', () => {
+    call('tally_archive_habit', { habit: 'Stress' })
+    expect(call('tally_list_habits').habits).toHaveLength(5)
+    expect(call('tally_list_habits', { includeArchived: true }).habits).toHaveLength(6)
+  })
+
+  it('gives streaks and success rates', () => {
+    const stats = call('tally_get_habit_stats', { habit: 'anki' })
+    expect(stats).toMatchObject({ unit: 'day', currentStreak: 2, bestStreak: 2 })
+    expect(stats.recentLogs).toHaveLength(2)
+    expect(call('tally_get_habit_stats', { habit: 'youtube' }).unit).toBe('month')
+  })
+
+  it('lists logs in a range, optionally for one habit', () => {
+    expect(call('tally_get_logs', { from: '2026-11-01', to: '2026-11-30' }).logs).toHaveLength(2)
+    expect(call('tally_get_logs', { from: '2026-11-26', to: '2026-11-30', habit: 'Anki' }).logs).toEqual([
+      expect.objectContaining({ date: '2026-11-26', habit: 'Anki review' }),
+    ])
+    expect(call('tally_get_logs', { from: '2026-11-30', to: '2026-11-01' }).error).toMatch('from must be')
+    expect(call('tally_get_logs', { from: '2025-01-01', to: '2026-11-01' }).error).toMatch('at most 366')
+  })
+})
+
+describe('logging', () => {
+  it('logs each kind of value from the friendly fields', () => {
+    expect(call('tally_log', { habit: 'Anki' })).toMatchObject({ status: 'success', logged: { done: true } })
+    expect(call('tally_log', { habit: 'Basketball', count: 1, note: 'Pickup game' })).toMatchObject({
+      progress: '1 of 3 this week',
+      logged: { type: 'COUNT', count: 1, note: 'Pickup game' },
+    })
+    expect(call('tally_log', { habit: 'YouTube', count: 1 })).toMatchObject({ status: 'success' })
+    expect(call('tally_log', { habit: 'Wake up', time: '05:42' })).toMatchObject({
+      status: 'fail',
+      progress: '12 min late',
+    })
+    expect(call('tally_log', { habit: 'Stress', level: 2 })).toMatchObject({ status: 'logged (trend only)' })
+  })
+
+  it('asks for the right field and rejects bad values', () => {
+    expect(call('tally_log', { habit: 'Wake up' }).error).toMatch('pass "time"')
+    expect(call('tally_log', { habit: 'Stress', level: 7 }).error).toMatch('level must be 1 to 5')
+  })
+
+  it('refuses future days and days the habit is not active', () => {
+    expect(call('tally_log', { habit: 'Anki', date: '2026-11-28' }).error).toMatch('today or past days')
+    expect(call('tally_log', { habit: 'Anki', date: '2026-10-15' }).error).toMatch('not active')
+  })
+
+  it('clears a log', () => {
+    expect(call('tally_clear_log', { habit: 'Anki', date: '2026-11-26' })).toMatchObject({ cleared: true })
+    expect(call('tally_get_habit_stats', { habit: 'Anki' }).recentLogs).toHaveLength(1)
+  })
+})
+
+describe('managing habits', () => {
+  it('creates a habit with a sensible kind and start date', () => {
+    const limit = call('tally_create_habit', { name: 'TV', target: { type: 'DAILY_LIMIT', max: 1 } })
+    expect(limit.created).toMatchObject({
+      kind: 'BREAK',
+      startDate: '2026-11-27',
+      targetText: 'at most 1 per day',
+    })
+    const goal = call('tally_create_habit', {
+      name: 'Short-form post',
+      target: { type: 'MONTHLY_GOAL', min: 1 },
+      area: 'BRAND',
+      startDate: '2026-12-01',
+    })
+    expect(goal.created).toMatchObject({ kind: 'BUILD', area: 'BRAND', startDate: '2026-12-01' })
+  })
+
+  it('validates new habits with the app rules', () => {
+    expect(
+      call('tally_create_habit', { name: 'Bad', target: { type: 'WEEKLY_GOAL', min: 0 } }).error,
+    ).toMatch('Weekly goal')
+  })
+
+  it('edits only the given fields and keeps the target type', () => {
+    const updated = call('tally_update_habit', {
+      habit: 'Sweets',
+      target: { type: 'WEEKLY_LIMIT', max: 1 },
+      area: 'LIFE',
+    })
+    expect(updated.updated).toMatchObject({
+      name: 'Sweets',
+      kind: 'BREAK',
+      targetText: 'at most 1 per week',
+      area: 'LIFE',
+    })
+    expect(call('tally_update_habit', { habit: 'Sweets', area: null }).updated.area).toBeUndefined()
+    expect(call('tally_update_habit', { habit: 'Sweets', target: { type: 'DAILY_CHECK' } }).error).toMatch(
+      "target type can't change",
+    )
+  })
+
+  it('archives and unarchives', () => {
+    expect(call('tally_archive_habit', { habit: 'Stress', date: '2026-11-20' }).archived.archivedDate).toBe(
+      '2026-11-20',
+    )
+    expect(call('tally_unarchive_habit', { habit: 'Stress' }).unarchived.archivedDate).toBeUndefined()
+  })
+})
+
+describe('demo mode', () => {
+  it('uses the demo data while demo mode is on and never the real data', () => {
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ demoMode: true }))
+    expect(call('tally_get_day').error).toMatch('demo data is missing')
+
+    const db = openDatabase(join(dir, 'demo.db'))
+    new HabitStore(db, now).createHabit({
+      name: 'Demo habit',
+      kind: 'BUILD',
+      target: { type: 'DAILY_CHECK' },
+      startDate: '2026-11-01',
+    })
+    db.close()
+    expect(call('tally_log', { habit: 'Demo habit' })).toMatchObject({ dataSource: 'demo' })
+    expect(call('tally_log', { habit: 'Anki' }).error).toMatch('No habit matches')
+
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ demoMode: false }))
+    expect(call('tally_get_day').dataSource).toBe('real')
+    expect(call('tally_get_logs', { from: '2026-11-27', to: '2026-11-27' }).logs).toEqual([])
+  })
+})
