@@ -50,6 +50,7 @@ Before opening a PR: `npm run lint && npm run format:check && npm run typecheck 
 - `src/shared/domain` is **pure TypeScript**: no Electron, Node, React or DOM imports (enforced by ESLint). All business logic (streaks, limits, scoring) lives here and is unit tested.
 - `src/shared/api` defines the `TallyApi` contract. The renderer talks to the platform **only** through `window.tally` via `src/renderer/src/api/client.ts`. The renderer never imports `electron` or `node:*` (enforced by ESLint).
 - `src/main` owns windows, IPC handlers and storage. `src/preload` only maps `TallyApi` to IPC channels.
+- `src/mcp` is a stdio MCP server for Claude, built to `out/main/mcp.js` and run with the installed app's runtime (`ELECTRON_RUN_AS_NODE=1`). It reuses `HabitStore`, `parse.ts` and the domain, opens the database per call, and follows demo mode (`demo.db` only while it's on).
 - Storage: SQLite via Node's built-in `node:sqlite` (no native module to rebuild) in the main process, at `~/Library/Application Support/Tally/tally.db`. `npm run dev` uses `~/Library/Application Support/Tally Dev/` so development never touches real data. Never store user data inside the `.app` bundle.
 - Schema changes: append a migration to `MIGRATIONS` in `src/main/db/database.ts`; never edit a shipped one.
 - Demo mode uses a separate `demo.db`; real data must never be read or written while it is on. Screenshots and videos are taken in demo mode only.
