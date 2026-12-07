@@ -660,7 +660,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_get_reviews',
       title: 'Weekly reviews',
       description:
-        "Saved weekly reviews, newest first, each with that week's stats per habit (result, full vs minimum, missed twice, comebacks). Optionally only weeks from one date to another.",
+        "Saved weekly reviews, newest first, each with that week's stats per habit (result, full vs minimum, missed twice, comebacks). missedTwice is this-week (a run of misses touching the week), still-open (a run from before the week that nothing in it has broken yet, as Today shows it) or null. Optionally only weeks from one date to another.",
       inputSchema: {
         from: dateArg.optional().describe('Only weeks that end on or after this date.'),
         to: dateArg.optional().describe('Only weeks that start on or before this date.'),

@@ -134,6 +134,26 @@ export function missedTwiceRuns(
 }
 
 /**
+ * The run of two or more misses that is still open at the end of `at`: the last decided
+ * periods up to then were all misses, with no success after them yet. Null when there is none.
+ * On today it matches `missState(...) === 'missed-twice'` (apart from weekly goals behind pace).
+ */
+export function openMissedTwiceRun(
+  habit: Habit,
+  logs: LogIndex,
+  at: IsoDate,
+  today: IsoDate,
+): MissedTwiceRun | null {
+  const periods = decidedSinceStart(habit, logs, today).filter((period) => period.end <= at)
+  const lastSuccess = periods.findLastIndex((period) => period.status === 'success')
+  const misses = periods.slice(lastSuccess + 1)
+  const first = misses[0]
+  const last = misses.at(-1)
+  if (!first || !last || misses.length < 2) return null
+  return { start: first.start, end: last.end, misses: misses.length, unit: missUnit(habit) }
+}
+
+/**
  * Comebacks: periods done right after a single miss (success, miss, success; or a miss as the
  * very first decided period, then a success). Counted when the comeback falls in `from`–`to`.
  */

@@ -58,7 +58,42 @@ describe('ReviewPage', () => {
     expect(statsRow('Mood')).toHaveTextContent('Trend only')
     expect(screen.getByLabelText('What did I miss twice?')).toHaveAttribute(
       'placeholder',
-      'Missed twice this week: Anki',
+      'Missed twice this week: Anki.',
+    )
+  })
+
+  it('shows runs of misses still open from last week, as Today does', async () => {
+    // Monday Nov 30: Anki missed Saturday 28 and Sunday 29; Gym missed both of its weeks.
+    vi.setSystemTime(new Date(2026, 10, 30, 10, 0))
+    renderApp('/review', createMemoryRepository({ habits, logs }))
+    expect(await screen.findByText('Week of Nov 30 – Dec 6')).toBeInTheDocument()
+    expect(statsRow('Anki')).toHaveTextContent('Still open from last week')
+    expect(statsRow('Gym')).toHaveTextContent('Still open from last week')
+    expect(statsRow('Mood')).toHaveTextContent('No')
+    expect(screen.getByLabelText('What did I miss twice?')).toHaveAttribute(
+      'placeholder',
+      'Still open from last week: Anki, Gym.',
+    )
+  })
+
+  it('agrees with the Missed twice badges on Today', async () => {
+    vi.setSystemTime(new Date(2026, 10, 30, 10, 0))
+    renderApp('/', createMemoryRepository({ habits, logs }))
+    await screen.findByText('Anki', { selector: '.habit-name' })
+    const badges = [...document.querySelectorAll('.miss-badge.miss-missed-twice')]
+    expect(badges.map((badge) => badge.closest('li, tr, .habit-row')?.textContent ?? '')).toEqual([
+      expect.stringContaining('Anki'),
+      expect.stringContaining('Gym'),
+    ])
+  })
+
+  it('lists both kinds in the hint', async () => {
+    // Wednesday Dec 2: Anki's run went on into this week; Gym's is still open from last week.
+    vi.setSystemTime(new Date(2026, 11, 2, 10, 0))
+    renderApp('/review', createMemoryRepository({ habits, logs }))
+    expect(await screen.findByLabelText('What did I miss twice?')).toHaveAttribute(
+      'placeholder',
+      'Missed twice this week: Anki. Still open from last week: Gym.',
     )
   })
 

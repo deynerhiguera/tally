@@ -1,7 +1,7 @@
 import { addDays, weekStartOf, type IsoDate } from './date'
-import { indexLogs, isActiveOn, weekCountThrough } from './evaluate'
+import { indexLogs, isActiveOn, weekCountThrough, type LogIndex } from './evaluate'
 import { supportsMinimum, type Habit, type HabitLog } from './habit'
-import { comebacks, missedTwiceRuns } from './miss-twice'
+import { comebacks, missedTwiceRuns, openMissedTwiceRun } from './miss-twice'
 import { effortBreakdown, successRate, type StreakUnit } from './stats'
 
 /** The Sunday review of one week (Monday to Sunday). */
@@ -43,6 +43,8 @@ export function isEmptyReview(review: WeeklyReview): boolean {
   return REVIEW_QUESTIONS.every(({ field }) => review[field].trim() === '')
 }
 
+export type MissedTwiceInWeek = 'this-week' | 'still-open' | null
+
 /** How one habit did during a week. */
 export interface HabitWeek {
   habit: Habit
@@ -55,8 +57,12 @@ export interface HabitWeek {
   weekTotal?: number
   /** Done in full vs with the minimum version, for habits that can have one. */
   efforts?: { full: number; minimum: number }
-  /** Two or more misses in a row that touch this week. */
-  missedTwice: boolean
+  /**
+   * `this-week`: two or more misses in a row that touch this week. `still-open`: a run of misses
+   * that ended before the week and that nothing in the week has broken yet (e.g. on Monday after
+   * missing Saturday and Sunday, when Today shows "Missed twice"). Null otherwise.
+   */
+  missedTwice: MissedTwiceInWeek
   /** Comebacks that happened this week. */
   comebacks: number
 }
@@ -83,13 +89,25 @@ export function summarizeWeek(
         unit: rate.unit,
         successes: rate.successes,
         scored: rate.scored,
-        missedTwice: missedTwiceRuns(habit, index, weekStart, last, today).length > 0,
+        missedTwice: missedTwiceIn(habit, index, weekStart, last, today),
         comebacks: comebacks(habit, index, weekStart, last, today),
       }
       if (habit.target.type === 'WEEKLY_GOAL') week.weekTotal = weekCountThrough(index, last)
       if (supportsMinimum(habit.target.type)) week.efforts = effortBreakdown(index, weekStart, last)
       return week
     })
+}
+
+function missedTwiceIn(
+  habit: Habit,
+  logs: LogIndex,
+  weekStart: IsoDate,
+  last: IsoDate,
+  today: IsoDate,
+): MissedTwiceInWeek {
+  if (missedTwiceRuns(habit, logs, weekStart, last, today).length > 0) return 'this-week'
+  const open = openMissedTwiceRun(habit, logs, last, today)
+  return open && open.end < weekStart ? 'still-open' : null
 }
 
 function isActiveSomeDay(habit: Habit, from: IsoDate, to: IsoDate): boolean {

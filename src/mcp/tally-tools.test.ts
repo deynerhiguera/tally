@@ -294,7 +294,7 @@ describe('weekly reviews', () => {
         habit: 'Anki review',
         unit: 'day',
         successes: 2,
-        missedTwice: true,
+        missedTwice: 'this-week',
         fullVsMinimum: { full: 2, minimum: 0 },
       }),
     )
