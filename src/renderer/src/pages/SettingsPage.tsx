@@ -328,12 +328,16 @@ function BackupSection() {
             .
           </p>
           {summary.reviews !== null && <p>It also has {plural(summary.reviews, 'weekly review')}.</p>}
+          {summary.goals !== null && <p>It also has {plural(summary.goals, 'goal')}.</p>}
           <p className="warning">
             Importing replaces all current data ({plural(preview.current.habits, 'habit')} and{' '}
             {plural(preview.current.logs, 'log')}
             {summary.reviews === null
-              ? `; your ${plural(preview.current.reviews, 'weekly review')} stay, since this file has none`
+              ? `; your ${plural(preview.current.reviews, 'weekly review')} ${preview.current.reviews === 1 ? 'stays' : 'stay'}, since this file has none`
               : ` and ${plural(preview.current.reviews, 'weekly review')}`}
+            {summary.goals === null
+              ? `; your ${plural(preview.current.goals, 'goal')} ${preview.current.goals === 1 ? 'stays' : 'stay'}, since this file has none`
+              : ` and ${plural(preview.current.goals, 'goal')}`}
             ). A copy of the current data is saved first.
           </p>
           <div className="button-row">

@@ -11,7 +11,10 @@ import {
 } from '@shared/domain/evaluate'
 import { supportsMinimum, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
 import { MISS_LOOKBACK_DAYS, missState, type MissState } from '@shared/domain/miss-twice'
+import type { FocusState } from '@shared/api/habit-repository'
+import { pendingFocusDecision } from '@shared/domain/focus'
 import { useApi } from '../api/useApi'
+import { FocusCard } from '../components/FocusCard'
 import { StatusPill } from '../components/StatusPill'
 import { CheckControl } from '../components/log-controls/CheckControl'
 import { EffortToggle } from '../components/log-controls/EffortToggle'
@@ -93,8 +96,24 @@ export function TodayPage() {
   const [habits, setHabits] = useState<Habit[] | null>(null)
   const [logs, setLogs] = useState<HabitLog[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [focus, setFocus] = useState<{ state: FocusState; logs: HabitLog[] } | null>(null)
 
   const [refresh, setRefresh] = useState(0)
+
+  // The focus habit: its whole history since the focus started, for the 30-day bar and 66-day goal.
+  useEffect(() => {
+    let active = true
+    api.focus
+      .get()
+      .then(async (state) => {
+        const focusLogs = state.current ? await api.logs.listForHabit(state.current.habitId) : []
+        if (active) setFocus({ state, logs: focusLogs })
+      })
+      .catch((e: unknown) => active && setError(errorMessage(e)))
+    return () => {
+      active = false
+    }
+  }, [api, refresh])
 
   useEffect(() => {
     let active = true
@@ -138,6 +157,28 @@ export function TodayPage() {
       }
     })
   const count = (status: DayStatus) => rows.filter((row) => row.status === status).length
+
+  function renderFocus() {
+    const currentFocus = focus?.state.current
+    const focusHabit = currentFocus && habits?.find((habit) => habit.id === currentFocus.habitId)
+    if (!focus || !currentFocus || !focusHabit) return null
+    return (
+      <FocusCard
+        habit={focusHabit}
+        focus={currentFocus}
+        logs={focus.logs}
+        today={current}
+        pendingMonth={pendingFocusDecision(currentFocus, focus.state.decisions, current)}
+        candidates={(habits ?? []).filter(
+          (habit) => habit.id !== focusHabit.id && isActiveOn(habit, current),
+        )}
+        onDecide={async (input) => {
+          await api.focus.decide(input)
+          setRefresh((n) => n + 1)
+        }}
+      />
+    )
+  }
 
   const renderRow = ({ habit, value, status, weekCount, monthCount, miss }: Row) => (
     <li key={habit.id} className={`today-row row-${status} ${miss === 'ok' ? '' : `row-${miss}`}`}>
@@ -235,6 +276,7 @@ export function TodayPage() {
         </div>
       ) : (
         <>
+          {date === current && renderFocus()}
           <p className="summary" aria-label="Summary">
             <strong>{count('success')}</strong> done · <strong>{count('pending')}</strong> to do ·{' '}
             <strong>{count('fail')}</strong> missed

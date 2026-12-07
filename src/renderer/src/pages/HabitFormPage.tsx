@@ -7,6 +7,7 @@ import {
   AREAS,
   MAX_DESCRIPTION_LENGTH,
   MAX_MINIMUM_VERSION_LENGTH,
+  MAX_REWARD_LENGTH,
   normalizeActiveDays,
   supportsMinimum,
   type Area,
@@ -16,6 +17,7 @@ import {
   type HabitTargetType,
   type ScaleLevel,
 } from '@shared/domain/habit'
+import type { Goal } from '@shared/domain/goal'
 import { useApi } from '../api/useApi'
 import { errorMessage } from '../lib/errors'
 import {
@@ -44,6 +46,8 @@ interface FormState {
   description: string
   area: Area | ''
   minimumVersion: string
+  reward: string
+  goalId: string
   /** Target time: use a different goal on some days. */
   perDayGoals: boolean
   goalByDay: Partial<Record<Weekday, string>>
@@ -72,6 +76,8 @@ function emptyForm(): FormState {
     description: '',
     area: '',
     minimumVersion: '',
+    reward: '',
+    goalId: '',
     perDayGoals: false,
     goalByDay: {},
   }
@@ -97,6 +103,8 @@ function formFromHabit(habit: Habit): FormState {
   form.description = habit.description ?? ''
   form.area = habit.area ?? ''
   form.minimumVersion = habit.minimumVersion ?? ''
+  form.reward = habit.reward ?? ''
+  form.goalId = habit.goalId ?? ''
   if (target.type === 'DAILY_SCALE' && target.rule) {
     form.ruleOp = target.rule.op
     form.ruleValue = target.rule.value
@@ -144,6 +152,18 @@ export function HabitFormPage() {
   const [form, setForm] = useState<FormState | null>(isEdit ? null : emptyForm)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [goals, setGoals] = useState<Goal[]>([])
+
+  useEffect(() => {
+    let active = true
+    api.goals.list().then(
+      (state) => active && setGoals(state.goals),
+      (e: unknown) => active && setError(errorMessage(e)),
+    )
+    return () => {
+      active = false
+    }
+  }, [api])
 
   useEffect(() => {
     if (!isEdit) return
@@ -192,6 +212,8 @@ export function HabitFormPage() {
         area: form.area === '' ? null : form.area,
         // Only checks and goals have a minimum version.
         minimumVersion: supportsMinimum(form.targetType) ? form.minimumVersion : null,
+        reward: form.reward,
+        goalId: form.goalId === '' ? null : form.goalId,
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -233,6 +255,19 @@ export function HabitFormPage() {
             {AREAS.map((area) => (
               <option key={area} value={area}>
                 {AREA_LABEL[area]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span>Goal</span>
+          <select value={form.goalId} onChange={(e) => update({ goalId: e.target.value })}>
+            <option value="">None</option>
+            {goals.map((goal) => (
+              <option key={goal.id} value={goal.id}>
+                {goal.title} ({goal.year}
+                {goal.funded ? '' : ', not funded'})
               </option>
             ))}
           </select>
@@ -431,6 +466,16 @@ export function HabitFormPage() {
             {form.description.length} / {MAX_DESCRIPTION_LENGTH}
           </small>
         </div>
+
+        <label className="field">
+          <span>Reward (optional)</span>
+          <input
+            value={form.reward}
+            onChange={(e) => update({ reward: e.target.value })}
+            maxLength={MAX_REWARD_LENGTH}
+            placeholder="Earn it: e.g. new running shoes after 30 days"
+          />
+        </label>
 
         <label className="field">
           <span>Start date</span>

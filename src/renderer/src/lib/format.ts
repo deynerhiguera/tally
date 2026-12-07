@@ -114,3 +114,10 @@ function groupDaysByTime(goalByDay: Partial<Record<Weekday, string>> | undefined
   }
   return [...groups]
 }
+
+const MONTH_NAME = new Intl.DateTimeFormat('en-US', { month: 'long' })
+
+/** "November" for "2026-11". */
+export function formatMonthName(month: `${number}-${number}`): string {
+  return MONTH_NAME.format(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
+}

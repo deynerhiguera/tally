@@ -9,7 +9,7 @@ describe('createDemoData', () => {
   const data = createDemoData(TODAY)
 
   it('is valid data that passes the backup validation', () => {
-    const json = JSON.parse(JSON.stringify(createBackup(data.habits, data.logs)))
+    const json = JSON.parse(JSON.stringify(createBackup(data.habits, data.logs, new Date(), data)))
     expect(() => parseBackup(json)).not.toThrow()
   })
 
@@ -52,8 +52,23 @@ describe('createDemoData', () => {
 
   it('includes two past weekly reviews that pass validation', () => {
     expect(data.reviews.map((review) => review.weekStart)).toEqual(['2026-11-16', '2026-11-09'])
-    const json = JSON.parse(JSON.stringify(createBackup(data.habits, data.logs, new Date(), data.reviews)))
+    const json = JSON.parse(JSON.stringify(createBackup(data.habits, data.logs, new Date(), data)))
     expect(parseBackup(json).reviews).toHaveLength(2)
+  })
+
+  it('has a current focus habit with a reward, and an earlier one that was replaced', () => {
+    expect(data.focusPeriods.filter((period) => period.endDate === undefined)).toEqual([
+      { id: 'demo-focus-2', habitId: 'demo-mobility', startDate: '2026-10-19' },
+    ])
+    expect(data.habits.find((habit) => habit.id === 'demo-mobility')?.reward).toBeDefined()
+    expect(data.focusDecisions[0]?.decision).toBe('REPLACE')
+  })
+
+  it('has goals for the year the Goals screen opens on, with linked habits and rules', () => {
+    expect(data.goals.map((goal) => goal.year)).toEqual([2026, 2026, 2026, 2026])
+    expect(data.goals.filter((goal) => goal.funded)).toHaveLength(3)
+    expect(data.habits.filter((habit) => habit.goalId !== undefined)).toHaveLength(3)
+    expect(data.goalRules[0]?.quarter).toBe(4)
   })
 
   it('covers the last 90 days and never the future', () => {

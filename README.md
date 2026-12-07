@@ -56,6 +56,10 @@ Daily checks, weekly goals and monthly goals can have a **minimum version**, the
 
 **Weekly review.** The **Review** screen shows how each habit did that week and asks three questions: _What did I commit to? What did I miss twice? What needs to change?_ Reviews are saved per week, with a history of past ones.
 
+**Focus habit of the month.** Pick one habit to focus on, from a start date. Today shows it on top: the day you're on, a bar of the first 30 days, how many days are done toward 66, and the reward you'll earn (any habit can have one). At the end of each month Tally asks whether to **keep** it, **adjust** it (say what changes) or **replace** it, and keeps a history of those decisions.
+
+**Goals.** The **Goals** screen holds a card per goal for the year: difficulty (easy, hard or impossible), why it matters, how it will feel, and whether it's funded. At most five goals can be funded per year; the rest stay off the table. Link habits to a goal to see them with their streaks on its card, and add if-then rules ("If I travel, then I do 5 cards on my phone"), tagged with a quarter. In December the screen opens on next year, for planning.
+
 It also has:
 
 - **A daily reminder** notification at a time you choose, only when habits are still open. Clicking it opens Today.
@@ -121,7 +125,7 @@ You only need to do this once per install.
 ## Your data
 
 - **Where it lives:** `~/Library/Application Support/Tally/tally.db`, a single SQLite file outside the app. It survives updates and reinstalls.
-- **Backups:** open **Settings → Backup** to export everything to a JSON file, for example in iCloud Drive. To restore, choose **Import backup…**. Tally shows what the file contains before anything changes. If you confirm, it saves a copy of your current data to `~/Library/Application Support/Tally/backups/` first. Backups include weekly reviews; importing an older backup without reviews keeps the reviews you have.
+- **Backups:** open **Settings → Backup** to export everything to a JSON file, for example in iCloud Drive. To restore, choose **Import backup…**. Tally shows what the file contains before anything changes. If you confirm, it saves a copy of your current data to `~/Library/Application Support/Tally/backups/` first. Backups include weekly reviews, the focus habit and goals; importing an older backup without them keeps the ones you have.
 - **Demo mode:** **Settings → Demo mode** swaps in example habits with 90 days of history, so you can record or take screenshots without showing your own data.
   - Your real data isn't shown or changed while it's on.
   - The demo data resets each time you turn it on.
@@ -156,7 +160,7 @@ claude mcp add --scope user tally -e ELECTRON_RUN_AS_NODE=1 -- \
 }
 ```
 
-Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs`, `tally_get_missed_twice` (read), `tally_log` (with `effort: full | minimum`), `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits), `tally_save_review`, `tally_get_reviews` (weekly reviews).
+Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs`, `tally_get_missed_twice` (read), `tally_log` (with `effort: full | minimum`), `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits), `tally_save_review`, `tally_get_reviews` (weekly reviews), `tally_get_focus`, `tally_set_focus`, `tally_decide_focus` (focus habit), `tally_list_goals`, `tally_create_goal`, `tally_update_goal`, `tally_delete_goal`, `tally_link_habit`, `tally_add_goal_rule`, `tally_remove_goal_rule` (goals).
 
 ## Development
 
@@ -201,6 +205,7 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Daily reminder notification
 - [x] Final app icon ([Post-MVP](https://github.com/deynerhiguera/tally/milestone/2))
 - [x] Minimum versions, "never miss twice" and the weekly review
+- [x] Focus habit of the month and yearly goal cards
 
 ## License
 

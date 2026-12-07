@@ -61,10 +61,17 @@ export interface Habit {
    * habits that can be logged as Minimum (see `supportsMinimum`).
    */
   minimumVersion?: string
+  /** Optional "earn it" reward, e.g. "new running shoes after 30 days". */
+  reward?: string
+  /** The yearly goal this habit serves, if any (a habit belongs to at most one goal). */
+  goalId?: string
 }
 
 /** Longest description a habit can have. */
 export const MAX_DESCRIPTION_LENGTH = 1000
+
+/** Longest reward a habit can have. */
+export const MAX_REWARD_LENGTH = 200
 
 /** Longest minimum version a habit can have. */
 export const MAX_MINIMUM_VERSION_LENGTH = 80

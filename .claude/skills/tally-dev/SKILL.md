@@ -20,12 +20,15 @@ src/
       stats.ts         currentStreak, bestStreak, successRate, scoredPeriods, effortBreakdown, averageMinutesFromGoal, scaleTrend
       miss-twice.ts    missState (missed-once / missed-twice / behind), isBehindThisWeek, missedTwiceRuns, comebacks
       review.ts        WeeklyReview, REVIEW_QUESTIONS, validateReview, summarizeWeek (per-habit stats of a week)
+      focus.ts         FocusPeriod, FocusDecision, focusProgress (30-day bar, days done toward 66), pendingFocusDecision
+      goal.ts          Goal, GoalRule, fundingProblem (max 5 funded per year), quarterOf, defaultGoalYear
       test-helpers.ts  makeHabit / makeLogs for tests only
     api/
       tally-api.ts         TallyApi contract (= HabitRepository + app info) + IPC channel names
       habit-repository.ts  HabitRepository: the storage contract the UI depends on
       parse.ts             Runtime parsers for untrusted input (IPC args, imported files)
       memory-repository.ts In-memory HabitRepository with the same rules (UI tests, future web build)
+      focus-changes.ts     setFocus / decideFocus: focus rules shared by the SQLite store and the memory repository
       backup.ts            Backup file format: createBackup, parseBackup (strict validation), summarizeBackup
   main/                Electron main process
     index.ts           Window, single-instance lock, creates DataSources, registers IPC
@@ -47,7 +50,7 @@ src/
       main.tsx         <ApiProvider api={getApi()}> + HashRouter
       api/client.ts    getApi(): the ONLY place that reads window.tally
       api/ApiProvider.tsx, api/useApi.ts   React context: screens call useApi(), never window.tally
-      AppRoutes.tsx    Routes: / (Today, ?date=YYYY-MM-DD for past days), /month (?month=YYYY-MM), /habits, /habits/new, /habits/:id, /habits/:id/edit, /review (?week=YYYY-MM-DD), /settings
+      AppRoutes.tsx    Routes: / (Today, ?date=YYYY-MM-DD for past days), /month (?month=YYYY-MM), /habits, /habits/new, /habits/:id, /habits/:id/edit, /review (?week=YYYY-MM-DD), /goals (?year=YYYY), /goals/new (?year=), /goals/:id/edit, /settings
       components/      Shared UI pieces (Layout, StatusPill, TrendChart, …)
       components/log-controls/  One control per target type (Check, Counter, Time, Scale), all take LogControlProps
       pages/           One file per screen + its *.test.tsx
@@ -73,7 +76,7 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 - Run it by hand: `npm run build`, then `TALLY_DATA_DIR=<folder> ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron out/main/mcp.js` and send JSON-RPC lines on stdin.
 - Connected clients (Claude Code user scope, Claude desktop `claude_desktop_config.json`) point at `/Applications/Tally.app`, so they pick up changes after `npm run install:mac` (restart the Claude desktop app; start a new Claude Code session).
 - **New tool** → add it to `createTallyTools` with a test; adding a habit type makes `describeTarget` / `progressOn` in `tally-tools.ts` fail to typecheck until they handle it.
-- Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats` (with `fullVsMinimumLast30Days`), `tally_get_logs`, `tally_get_missed_twice`, `tally_log` (`effort: full | minimum`), `tally_clear_log`, `tally_create_habit` / `tally_update_habit` (`minimumVersion`), `tally_archive_habit`, `tally_unarchive_habit`, `tally_save_review` (merges answers into the week's review), `tally_get_reviews` (with each week's stats).
+- Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats` (with `fullVsMinimumLast30Days`), `tally_get_logs`, `tally_get_missed_twice`, `tally_log` (`effort: full | minimum`), `tally_clear_log`, `tally_create_habit` / `tally_update_habit` (`minimumVersion`), `tally_archive_habit`, `tally_unarchive_habit`, `tally_save_review` (merges answers into the week's review), `tally_get_reviews` (with each week's stats), `tally_get_focus`, `tally_set_focus`, `tally_decide_focus` (focus habit; the month defaults to the one that is due), `tally_list_goals` (`year` defaults like the Goals screen), `tally_create_goal`, `tally_update_goal`, `tally_delete_goal`, `tally_link_habit` (`goal: null` unlinks), `tally_add_goal_rule` (quarter defaults to the current one), `tally_remove_goal_rule`. `resolveGoal` accepts an id, a title or a unique part of it. `reward` is a habit field in the habit tools; `habitInputFrom` keeps `goalId`, so updating a habit never unlinks it.
 - Known limit: the app window and menu bar don't refresh after a change made through MCP until you navigate or log something in the app.
 
 ### Demo mode
@@ -102,7 +105,7 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 
 ### Backups
 
-- Format: `{ app: 'tally', schemaVersion, exportedAt, habits, logs, reviews }`, habits in display order. `BACKUP_SCHEMA_VERSION` lives in `src/shared/api/backup.ts` (currently **6**: notes on any log in v2, schedules in v3, descriptions in v4, areas in v5, minimum versions, Minimum logs and weekly reviews in v6; older files import unchanged). Keep the version history comment in that file up to date.
+- Format: `{ app: 'tally', schemaVersion, exportedAt, habits, logs, reviews }`, habits in display order. `BACKUP_SCHEMA_VERSION` lives in `src/shared/api/backup.ts` (currently **7**: notes on any log in v2, schedules in v3, descriptions in v4, areas in v5, minimum versions, Minimum logs and weekly reviews in v6, rewards, goal links, focus periods and decisions, goals and if-then rules in v7; older files import unchanged). `BackupExtras` holds every list besides habits and logs: a list missing from a file keeps what is saved. Keep the version history comment in that file up to date.
 - `reviews` is optional when reading: a file without it (v1–v5) **keeps the saved reviews** (`HabitStore.replaceAll(habits, logs, reviews?)`); a file with it replaces them.
 - **Changing the data shape** (new habit field, new log value): bump `BACKUP_SCHEMA_VERSION` and teach `parseBackup` to read every older version, with a test that imports an old file. Never break old backups.
 - Import is two steps: `pickImport` validates the whole file and keeps it in memory behind a token; `confirmImport(token)` writes a safety copy to `userData/backups/before-import-*.json` and then calls `HabitStore.replaceAll` in one transaction.
@@ -125,7 +128,7 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 
 - SQLite via Node's built-in `node:sqlite` (`DatabaseSync`), so there's no native module to rebuild for Electron, and Vitest uses the same engine.
 - File: `~/Library/Application Support/Tally/tally.db` (installed app) or `…/Tally Dev/tally.db` (`npm run dev`). WAL mode, foreign keys on.
-- Tables: `habits` (target stored as JSON, `position` for order, `archived_date`, `active_days` JSON since migration 2, `description` since migration 3, `area` since migration 4, `minimum_version` since migration 5), `logs` (primary key `habit_id, date`, value stored as JSON, including `effort`) and `weekly_reviews` (primary key `week_start`, since migration 6).
+- Tables: `habits` (target stored as JSON, `position` for order, `archived_date`, `active_days` JSON since migration 2, `description` since migration 3, `area` since migration 4, `minimum_version` since migration 5), `logs` (primary key `habit_id, date`, value stored as JSON, including `effort`) `weekly_reviews` (primary key `week_start`, since migration 6), `focus_periods` + `focus_decisions` and `habits.reward` (migration 7; a partial unique index allows one open period), and `goals` + `goal_rules` and `habits.goal_id` (migration 8; deleting a goal cascades to its rules and sets `goal_id` to NULL).
 - Logs are upserted: one value per habit per day. Habits are archived, never deleted. A habit's target _type_ can't change after creation.
 - **Schema change** → append SQL to `MIGRATIONS` in `src/main/db/database.ts`, add a test, never edit a shipped migration. An app opening a DB from a newer schema refuses with a clear error.
 - **New IPC call** → add the method to `HabitRepository` (or `TallyApi`), a channel in `IpcChannel`, a parser in `parse.ts` if it takes input, the handler in `ipc-handlers.ts` (the "every channel has a handler" test catches misses) and the mapping in `src/preload/index.ts`.
@@ -177,6 +180,10 @@ Every logged value can carry an optional `note` (`withNote(value, note)` sets or
 **Minimum version.** `supportsMinimum(type)` is true for daily checks, weekly goals and monthly goals. Such a habit can have `minimumVersion` (≤ 80 chars), and a done check or a count above 0 can carry `effort: 'MINIMUM'` (`withEffort`, `effortOf`; Full is the default and never stored). Scoring ignores effort. Today shows a Full / Minimum switch (`EffortToggle`) for habits with a minimum version; the counter keeps the effort when the count changes. Stats: `effortBreakdown`.
 
 **Never miss twice.** `missState(habit, logs, today)` looks at the last two decided periods (`scoredPeriods`, skipping pending and inactive): `missed-once`, `missed-twice`, else `ok`; weekly goals return `behind` first when `isBehindThisWeek` (Thursday on, total < ceil(N × 3/7) or N unreachable logging once per active day left). Today shows badges only for the current day and loads `MISS_LOOKBACK_DAYS` of logs. `comebacks` counts success → miss → success (a single miss). The main process sends one combined notification at 06:00 (`missAlertMessage`, catch-up until noon, setting `missAlertEnabled`, on by default) for daily checks missed yesterday, weekly goals on the Monday after a missed week, monthly goals on the 1st after a missed month, and weekly goals behind pace. Limits, times and scales are never in it.
+
+**Focus habit.** Today shows `FocusCard` (only on the current day): day N, a 30-segment bar of `firstDays` marks, a `<progress>` toward 66 and "Earn it: reward". When `pendingFocusDecision` returns a month, the card asks Keep / Adjust (note) / Replace (habit select). The habit page has `FocusPanel`: make it the focus from a start date, or see its progress and past periods and decisions. Store: `getFocus`, `setFocus`, `decideFocus`, each in a transaction through `focus-changes.ts`.
+
+**Goals.** `/goals?year=` lists the year's goal cards (funded first) with "X of 5 funded", a funded switch, linked habits with their current streak, if-then rules with a Q badge and a delete button, an add-rule form (quarter defaults to `quarterOf(today)`), and delete with an inline confirmation. `/goals/new` and `/goals/:id/edit` hold the form. The habit form has a **Goal** select. The import preview shows how many goals a file has, or that saved goals stay.
 
 **Weekly review.** `/review` shows `summarizeWeek` (per habit: result, full / minimum, missed twice, comebacks) and the three `REVIEW_QUESTIONS`; saved via `api.reviews.save` (one per Monday; no answers → deleted) and listed newest first in the history.
 

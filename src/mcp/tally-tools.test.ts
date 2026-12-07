@@ -334,6 +334,136 @@ describe('minimum version', () => {
   })
 })
 
+describe('focus habit', () => {
+  it('sets the focus habit and reports its progress and reward', () => {
+    call('tally_update_habit', { habit: 'Anki', reward: 'New headphones' })
+    expect(call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-25' })).toMatchObject({
+      focus: { habit: 'Anki review', startDate: '2026-11-25' },
+    })
+    expect(call('tally_get_focus')).toMatchObject({
+      current: {
+        habit: 'Anki review',
+        day: 3,
+        doneInFirst30Days: 2,
+        firstDays: 30,
+        doneDays: 2,
+        goalDays: 66,
+        reward: 'New headphones',
+      },
+      decisionDueFor: null,
+      history: [{ habit: 'Anki review', startDate: '2026-11-25' }],
+      decisions: [],
+    })
+    expect(call('tally_list_habits').habits[0].reward).toBe('New headphones')
+    expect(call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-28' }).error).toMatch(
+      'today at the latest',
+    )
+  })
+
+  it('decides on the focus habit, defaulting to the month that is due', () => {
+    call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-01' })
+    expect(call('tally_decide_focus', { decision: 'keep' }).error).toMatch('No focus decision is due')
+    expect(call('tally_decide_focus', { decision: 'adjust', month: '2026-11' }).error).toMatch(
+      'Say what changes',
+    )
+    expect(
+      call('tally_decide_focus', { decision: 'adjust', month: '2026-11', note: 'Mornings' }),
+    ).toMatchObject({
+      decided: { month: '2026-11', decision: 'ADJUST', note: 'Mornings' },
+      focusHabit: 'Anki review',
+    })
+    expect(
+      call('tally_decide_focus', { decision: 'replace', month: '2026-11', newHabit: 'Basketball' }),
+    ).toMatchObject({ decided: { decision: 'REPLACE' }, focusHabit: 'Basketball' })
+    const focus = call('tally_get_focus')
+    expect(focus.history).toEqual([
+      { habit: 'Basketball', startDate: '2026-11-27' },
+      { habit: 'Anki review', startDate: '2026-11-01', endedOn: '2026-11-27' },
+    ])
+    expect(focus.decisions).toEqual([
+      { habit: 'Anki review', month: '2026-11', decision: 'REPLACE', decidedOn: '2026-11-27' },
+    ])
+  })
+})
+
+describe('goals', () => {
+  const create = (title: string, extra: Record<string, unknown> = {}) =>
+    call('tally_create_goal', { title, difficulty: 'hard', funded: true, ...extra })
+
+  it('creates goals, links habits and lists them with streaks and rules', () => {
+    expect(create('C1 English', { why: 'Abroad' }).created).toMatchObject({
+      title: 'C1 English',
+      difficulty: 'HARD',
+      why: 'Abroad',
+      feeling: '',
+      year: 2026,
+      funded: true,
+    })
+    create('Dunk', { year: 2027, difficulty: 'impossible', funded: false })
+    expect(call('tally_link_habit', { habit: 'Anki', goal: 'English' })).toMatchObject({
+      habit: 'Anki review',
+      goal: 'C1 English',
+    })
+    expect(
+      call('tally_add_goal_rule', { goal: 'C1', if: 'If I travel', then: 'then 5 cards' }).added,
+    ).toMatchObject({
+      if: 'If I travel',
+      then: 'then 5 cards',
+      quarter: 4,
+    })
+    call('tally_add_goal_rule', { goal: 'C1', if: 'If sick', then: 'then 1 card', quarter: null })
+
+    // Updating the habit keeps its goal link.
+    call('tally_update_habit', { habit: 'Anki', description: 'Every morning' })
+    const list = call('tally_list_goals')
+    expect(list).toMatchObject({ year: 2026, funded: '1 of 5' })
+    expect(list.goals).toHaveLength(1)
+    expect(list.goals[0].habits).toEqual([{ name: 'Anki review', currentStreak: 2, unit: 'day' }])
+    expect(list.goals[0].rules[1]).toEqual({ id: expect.any(String), if: 'If sick', then: 'then 1 card' })
+    expect(call('tally_list_goals', { year: 2027 }).goals[0]).toMatchObject({
+      title: 'Dunk',
+      difficulty: 'IMPOSSIBLE',
+    })
+
+    call('tally_archive_habit', { habit: 'Anki' })
+    expect(call('tally_list_goals').goals[0].habits).toEqual([{ name: 'Anki review', archived: true }])
+  })
+
+  it('updates, unlinks and deletes goals and rules', () => {
+    create('C1 English')
+    call('tally_link_habit', { habit: 'Anki', goal: 'C1 English' })
+    expect(
+      call('tally_update_goal', { goal: 'C1', difficulty: 'easy', feeling: 'Free' }).updated,
+    ).toMatchObject({
+      title: 'C1 English',
+      difficulty: 'EASY',
+      feeling: 'Free',
+    })
+    expect(call('tally_update_goal', { goal: 'C1', title: 'C2 English' }).updated.difficulty).toBe('EASY')
+    const rule = call('tally_add_goal_rule', { goal: 'C2', if: 'a', then: 'b' }).added
+    expect(call('tally_remove_goal_rule', { rule: rule.id })).toMatchObject({ removed: rule.id })
+    expect(call('tally_remove_goal_rule', { rule: rule.id }).error).toMatch('does not exist')
+
+    expect(call('tally_link_habit', { habit: 'Anki', goal: null })).toMatchObject({ goal: null })
+    call('tally_link_habit', { habit: 'Anki', goal: 'C2' })
+    expect(call('tally_delete_goal', { goal: 'C2' })).toMatchObject({ deleted: { title: 'C2 English' } })
+    expect(call('tally_list_goals').goals).toEqual([])
+    expect(call('tally_list_habits').habits[0]).not.toHaveProperty('goalId')
+  })
+
+  it('refuses a 6th funded goal and unclear goal names', () => {
+    for (const title of ['Goal A', 'Goal B', 'Goal C', 'Goal D', 'Goal E']) create(title)
+    expect(create('Goal F').error).toBe(
+      'You already have 5 funded goals for 2026. Unfund one before funding another.',
+    )
+    expect(create('Goal F', { funded: false }).created.funded).toBe(false)
+    expect(call('tally_update_goal', { goal: 'Goal F', funded: true }).error).toMatch('already have 5')
+    expect(call('tally_update_goal', { goal: 'Goal', funded: false }).error).toMatch('matches several goals')
+    expect(call('tally_delete_goal', { goal: 'Marathon' }).error).toMatch('No goal matches')
+    expect(call('tally_delete_goal', { goal: 'goal a' })).toMatchObject({ deleted: { title: 'Goal A' } })
+  })
+})
+
 describe('managing habits', () => {
   it('creates a habit with a sensible kind and start date', () => {
     const limit = call('tally_create_habit', { name: 'TV', target: { type: 'DAILY_LIMIT', max: 1 } })

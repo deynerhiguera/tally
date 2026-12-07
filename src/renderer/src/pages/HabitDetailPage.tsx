@@ -15,7 +15,9 @@ import {
   type StreakUnit,
 } from '@shared/domain/stats'
 import { formatMinutesFromGoal } from '@shared/domain/time'
+import type { FocusState } from '@shared/api/habit-repository'
 import { useApi } from '../api/useApi'
+import { FocusPanel } from '../components/FocusPanel'
 import { StatusPill } from '../components/StatusPill'
 import { TrendChart } from '../components/TrendChart'
 import { errorMessage } from '../lib/errors'
@@ -47,6 +49,9 @@ export function HabitDetailPage() {
   const { habitId } = useParams()
   const api = useApi()
   const [habit, setHabit] = useState<Habit | null | undefined>(undefined)
+  const [habits, setHabits] = useState<Habit[]>([])
+  const [focus, setFocus] = useState<FocusState | null>(null)
+  const [refresh, setRefresh] = useState(0)
   const [logs, setLogs] = useState<HabitLog[]>([])
   const [error, setError] = useState<string | null>(null)
   const [range, setRange] = useState<Range>(30)
@@ -54,18 +59,20 @@ export function HabitDetailPage() {
   useEffect(() => {
     if (!habitId) return
     let active = true
-    Promise.all([api.habits.list(), api.logs.listForHabit(habitId)]).then(
-      ([habits, habitLogs]) => {
+    Promise.all([api.habits.list(), api.logs.listForHabit(habitId), api.focus.get()]).then(
+      ([allHabits, habitLogs, focusState]) => {
         if (!active) return
-        setHabit(habits.find((h) => h.id === habitId) ?? null)
+        setHabit(allHabits.find((h) => h.id === habitId) ?? null)
+        setHabits(allHabits)
         setLogs(habitLogs)
+        setFocus(focusState)
       },
       (e: unknown) => active && setError(errorMessage(e)),
     )
     return () => {
       active = false
     }
-  }, [api, habitId])
+  }, [api, habitId, refresh])
 
   if (error) {
     return (
@@ -134,6 +141,12 @@ export function HabitDetailPage() {
           Edit
         </Link>
       </header>
+
+      {habit.reward && (
+        <p className="minimum-version">
+          <strong>Reward:</strong> {habit.reward}
+        </p>
+      )}
 
       {habit.minimumVersion && (
         <p className="minimum-version">
@@ -214,6 +227,20 @@ export function HabitDetailPage() {
           </div>
           <TrendChart title={habit.name} points={trend} rule={target.rule} notes={notes} />
         </section>
+      )}
+
+      {focus && (
+        <FocusPanel
+          habit={habit}
+          habits={habits}
+          logs={logs}
+          focus={focus}
+          today={current}
+          onSet={async (startDate) => {
+            await api.focus.set(habit.id, startDate)
+            setRefresh((n) => n + 1)
+          }}
+        />
       )}
 
       <section className="panel" aria-label="Recent days">

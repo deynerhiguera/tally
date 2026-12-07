@@ -8,6 +8,8 @@ import {
   type Weekday,
 } from '../domain/date'
 import type { Area, Habit, HabitLog, LogValue, ScaleLevel } from '../domain/habit'
+import type { FocusDecision, FocusPeriod } from '../domain/focus'
+import { defaultGoalYear, quarterOf, type Goal, type GoalRule } from '../domain/goal'
 import type { WeeklyReview } from '../domain/review'
 import type { TimeOfDay } from '../domain/time'
 
@@ -44,6 +46,10 @@ export function createDemoData(today: IsoDate): {
   habits: Habit[]
   logs: HabitLog[]
   reviews: WeeklyReview[]
+  focusPeriods: FocusPeriod[]
+  focusDecisions: FocusDecision[]
+  goals: Goal[]
+  goalRules: GoalRule[]
 } {
   const start = addDays(today, -(DEMO_DAYS - 1))
   const random = createRandom(Number(today.replaceAll('-', '')))
@@ -58,11 +64,20 @@ export function createDemoData(today: IsoDate): {
   })
 
   const habits: Habit[] = [
-    { ...habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }), minimumVersion: '5 cards' },
-    habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
+    {
+      ...habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }),
+      minimumVersion: '5 cards',
+      goalId: 'demo-goal-english',
+    },
+    {
+      ...habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
+      reward: 'New foam roller after 30 days',
+      goalId: 'demo-goal-athlete',
+    },
     {
       ...habit('basketball', 'Basketball', 'BUILD', { type: 'WEEKLY_GOAL', min: 3 }),
       minimumVersion: '15 min of shooting',
+      goalId: 'demo-goal-athlete',
     },
     habit('video', 'YouTube video', 'BUILD', { type: 'MONTHLY_GOAL', min: 1 }),
     {
@@ -189,5 +204,61 @@ export function createDemoData(today: IsoDate): {
     },
   ]
 
-  return { habits, logs, reviews }
+  // Mobility has been the focus habit for 40 days (Anki before it), so Today shows the focus card.
+  const focusStart = addDays(today, -39)
+  const focusPeriods: FocusPeriod[] = [
+    { id: 'demo-focus-1', habitId: 'demo-anki', startDate: start, endDate: focusStart },
+    { id: 'demo-focus-2', habitId: 'demo-mobility', startDate: focusStart },
+  ]
+  const focusDecisions: FocusDecision[] = [
+    {
+      focusId: 'demo-focus-1',
+      month: focusStart.slice(0, 7) as FocusDecision['month'],
+      decision: 'REPLACE',
+      note: 'Anki is automatic now; mobility needs the attention.',
+      decidedOn: focusStart,
+    },
+  ]
+
+  // Goals for the year the Goals screen opens on: three funded, one idea left off the table.
+  const year = defaultGoalYear(today)
+  const goal = (
+    id: string,
+    title: string,
+    difficulty: Goal['difficulty'],
+    why: string,
+    feeling: string,
+    funded = true,
+  ): Goal => ({
+    id: `demo-goal-${id}`,
+    title,
+    difficulty,
+    why,
+    feeling,
+    year,
+    funded,
+  })
+  const goals: Goal[] = [
+    goal('english', 'Reach C1 English', 'HARD', 'Work with teams abroad.', 'Calm in any meeting.'),
+    goal('athlete', 'Dunk a basketball', 'IMPOSSIBLE', 'Prove the training works.', 'Like flying.'),
+    goal('channel', '1,000 subscribers', 'HARD', 'Share what I learn.', 'Proud of the work.'),
+    goal('book', 'Write a book', 'IMPOSSIBLE', 'One day.', 'Finished.', false),
+  ]
+  const goalRules: GoalRule[] = [
+    {
+      id: 'demo-rule-1',
+      goalId: 'demo-goal-english',
+      ifText: 'If I travel',
+      thenText: 'then I do 5 cards on my phone',
+      quarter: quarterOf(today),
+    },
+    {
+      id: 'demo-rule-2',
+      goalId: 'demo-goal-athlete',
+      ifText: 'If my knees hurt',
+      thenText: 'then I do mobility instead of jumps',
+    },
+  ]
+
+  return { habits, logs, reviews, focusPeriods, focusDecisions, goals, goalRules }
 }

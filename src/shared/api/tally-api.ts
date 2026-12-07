@@ -56,7 +56,7 @@ export interface ImportPreview {
   fileName: string
   summary: BackupSummary
   /** What will be replaced. */
-  current: { habits: number; logs: number; reviews: number }
+  current: { habits: number; logs: number; reviews: number; goals: number }
 }
 
 export interface ImportResult {
@@ -82,6 +82,15 @@ export const IpcChannel = {
   logsListForHabit: 'logs:list-for-habit',
   logsSet: 'logs:set',
   logsClear: 'logs:clear',
+  focusGet: 'focus:get',
+  focusSet: 'focus:set',
+  focusDecide: 'focus:decide',
+  goalsList: 'goals:list',
+  goalsCreate: 'goals:create',
+  goalsUpdate: 'goals:update',
+  goalsDelete: 'goals:delete',
+  goalsAddRule: 'goals:add-rule',
+  goalsDeleteRule: 'goals:delete-rule',
   reviewsList: 'reviews:list',
   reviewsSave: 'reviews:save',
   preferencesGet: 'preferences:get',
@@ -111,6 +120,13 @@ export const DATA_CHANGING_CHANNELS: ReadonlySet<IpcChannelName> = new Set<IpcCh
   IpcChannel.habitsReorder,
   IpcChannel.logsSet,
   IpcChannel.logsClear,
+  IpcChannel.focusSet,
+  IpcChannel.focusDecide,
+  IpcChannel.goalsCreate,
+  IpcChannel.goalsUpdate,
+  IpcChannel.goalsDelete,
+  IpcChannel.goalsAddRule,
+  IpcChannel.goalsDeleteRule,
   IpcChannel.demoSetEnabled,
   IpcChannel.backupConfirmImport,
 ])

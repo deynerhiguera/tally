@@ -4,6 +4,9 @@ import {
   InvalidInputError,
   parseDate,
   parseHabitInput,
+  parseFocusDecisionInput,
+  parseGoalInput,
+  parseGoalRuleInput,
   parseLogValue,
   parseWeeklyReview,
 } from '@shared/api/parse'
@@ -31,6 +34,21 @@ import {
   type HabitLog,
   type LogValue,
 } from '@shared/domain/habit'
+import {
+  FOCUS_DECISIONS,
+  FOCUS_FIRST_DAYS,
+  FOCUS_GOAL_DAYS,
+  focusProgress,
+  pendingFocusDecision,
+} from '@shared/domain/focus'
+import {
+  defaultGoalYear,
+  fundedCount,
+  MAX_FUNDED_GOALS_PER_YEAR,
+  quarterOf,
+  type Goal,
+  type GoalRule,
+} from '@shared/domain/goal'
 import { comebacks, missedTwiceRuns, missState } from '@shared/domain/miss-twice'
 import {
   bestStreak,
@@ -110,6 +128,7 @@ const habitFields = {
     .describe(
       'Smallest version that still counts, e.g. "10 minutes" or "1 page". Only daily checks, weekly goals and monthly goals. null removes it.',
     ),
+  reward: z.string().max(200).nullable().describe('"Earn it" reward for the habit. null removes it.'),
 }
 
 const STATUS_TEXT: Record<DayStatus, string> = {
@@ -180,6 +199,8 @@ function summarizeHabit(habit: Habit) {
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
+    ...(habit.reward !== undefined && { reward: habit.reward }),
+    ...(habit.goalId !== undefined && { goalId: habit.goalId }),
   }
 }
 
@@ -232,7 +253,45 @@ function habitInputFrom(habit: Habit): HabitInput {
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
+    ...(habit.reward !== undefined && { reward: habit.reward }),
+    ...(habit.goalId !== undefined && { goalId: habit.goalId }),
   }
+}
+
+/** Finds a goal by id, exact title or a unique part of its title. */
+export function resolveGoal(goals: readonly Goal[], query: string): Goal {
+  const byId = goals.find((goal) => goal.id === query)
+  if (byId) return byId
+  const needle = query.trim().toLowerCase()
+  const exact = goals.filter((goal) => goal.title.toLowerCase() === needle)
+  const partial = goals.filter((goal) => goal.title.toLowerCase().includes(needle))
+  const found = exact.length === 1 ? exact[0] : partial.length === 1 ? partial[0] : undefined
+  if (found) return found
+  if (partial.length === 0) {
+    throw new InvalidInputError(`No goal matches "${query}". Use tally_list_goals to see the titles.`)
+  }
+  const titles = partial.map((goal) => `"${goal.title}" ${goal.year} (${goal.id})`).join(', ')
+  throw new InvalidInputError(`"${query}" matches several goals: ${titles}. Use the id.`)
+}
+
+/** A rule as the tools show it: its goal is already the context. */
+const ruleSummary = (rule: GoalRule) => ({
+  id: rule.id,
+  if: rule.ifText,
+  then: rule.thenText,
+  ...(rule.quarter !== undefined && { quarter: rule.quarter }),
+})
+
+const DIFFICULTY_ARG = z.enum(['easy', 'hard', 'impossible'])
+const goalFields = {
+  title: z.string().min(1).max(120),
+  difficulty: DIFFICULTY_ARG.describe('easy, hard or impossible.'),
+  why: z.string().max(1000).describe('Why the goal matters.'),
+  feeling: z.string().max(1000).describe('How it will feel to reach it.'),
+  year: z.number().int().min(2000).max(2100),
+  funded: z
+    .boolean()
+    .describe('Funded goals are the ones worked on this year: at most 5 per year. Unfunded = off the table.'),
 }
 
 /** A saved review with the stats of its week, as the Review screen shows them. */
@@ -523,6 +582,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
         minimumVersion: habitFields.minimumVersion.optional(),
+        reward: habitFields.reward.optional(),
       },
       readOnly: false,
       run: (args) =>
@@ -548,6 +608,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
         minimumVersion: habitFields.minimumVersion.optional(),
+        reward: habitFields.reward.optional(),
       },
       readOnly: false,
       run: (args) =>
@@ -563,6 +624,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               'description',
               'area',
               'minimumVersion',
+              'reward',
             ].flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])),
           )
           const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
@@ -627,6 +689,287 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           const first = habits.map((habit) => habit.startDate).sort()[0]
           const logs = first === undefined ? [] : store.listLogsInRange(first, today())
           return { reviews: reviews.map((review) => withWeekStats(review, habits, logs, today())) }
+        }),
+    },
+    {
+      name: 'tally_get_focus',
+      title: 'Focus habit',
+      description:
+        'The focus habit of the month: its progress (day number, days done in the first 30, days done toward the 66-day goal; Minimum logs count as done), its reward, whether a Keep / Adjust / Replace decision is due, and the history of focus habits and decisions.',
+      inputSchema: {},
+      readOnly: true,
+      run: () =>
+        read((store) => {
+          const state = store.getFocus()
+          const current = today()
+          const habits = store.listHabits()
+          const name = (id: string | undefined) => habits.find((habit) => habit.id === id)?.name ?? null
+          const focusHabit = habits.find((habit) => habit.id === state.current?.habitId)
+          let focus = null
+          if (state.current && focusHabit) {
+            const index = indexLogs(store.listLogsForHabit(focusHabit.id))
+            const progress = focusProgress(focusHabit, index, state.current, current)
+            focus = {
+              habit: focusHabit.name,
+              startDate: state.current.startDate,
+              day: progress.day,
+              doneInFirst30Days: progress.doneFirstDays,
+              firstDays: FOCUS_FIRST_DAYS,
+              doneDays: progress.doneDays,
+              goalDays: FOCUS_GOAL_DAYS,
+              ...(focusHabit.reward !== undefined && { reward: focusHabit.reward }),
+            }
+          }
+          const periods = new Map(state.periods.map((period) => [period.id, period]))
+          return {
+            current: focus,
+            decisionDueFor: state.current
+              ? pendingFocusDecision(state.current, state.decisions, current)
+              : null,
+            history: state.periods.map((period) => ({
+              habit: name(period.habitId),
+              startDate: period.startDate,
+              ...(period.endDate !== undefined && { endedOn: period.endDate }),
+            })),
+            decisions: state.decisions.map(({ focusId, ...decision }) => ({
+              habit: name(periods.get(focusId)?.habitId),
+              ...decision,
+            })),
+          }
+        }),
+    },
+    {
+      name: 'tally_set_focus',
+      title: 'Set the focus habit',
+      description:
+        'Makes a habit the focus habit from a start date (today by default). Only one focus habit at a time: the current one ends that day. A start on or before the current focus start replaces it as a correction (its decisions are dropped).',
+      inputSchema: { habit: habitArg, startDate: dateArg.optional() },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const startDate = dateOr(args['startDate'])
+          if (startDate > today()) throw new InvalidInputError('The focus can start today at the latest.')
+          store.setFocus(habit.id, startDate)
+          return { dataSource: source, focus: { habit: habit.name, startDate } }
+        }),
+    },
+    {
+      name: 'tally_decide_focus',
+      title: 'Decide on the focus habit',
+      description:
+        'Saves the end-of-month decision for the focus habit: keep it, adjust it (note required: what changes), or replace it (newHabit required; it becomes the focus from today). The month defaults to the one whose decision is due (see tally_get_focus).',
+      inputSchema: {
+        decision: z.enum(['keep', 'adjust', 'replace']),
+        note: z.string().max(500).optional(),
+        newHabit: habitArg.optional().describe('Replace only: the next focus habit.'),
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional()
+          .describe('YYYY-MM. Default: the month whose decision is due.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const current = today()
+          const state = store.getFocus()
+          const due = state.current ? pendingFocusDecision(state.current, state.decisions, current) : null
+          const month = args['month'] ?? due
+          if (month === null) {
+            throw new InvalidInputError('No focus decision is due. Pass month to decide on a month anyway.')
+          }
+          const decision = String(args['decision']).toUpperCase()
+          const input = parseFocusDecisionInput({
+            month,
+            decision: FOCUS_DECISIONS.find((d) => d === decision),
+            note: args['note'],
+            date: current,
+            ...(args['newHabit'] !== undefined && { newHabitId: find(store, args['newHabit']).id }),
+          })
+          store.decideFocus(input)
+          const next = store.getFocus().current
+          return {
+            dataSource: source,
+            decided: {
+              month: input.month,
+              decision: input.decision,
+              ...(input.note && { note: input.note }),
+            },
+            focusHabit: store.listHabits().find((habit) => habit.id === next?.habitId)?.name ?? null,
+          }
+        }),
+    },
+    {
+      name: 'tally_list_goals',
+      title: 'Goal cards',
+      description:
+        'The goals of a year (by default next year in December, this year otherwise): title, difficulty, why, feeling, funded or not (at most 5 funded per year), linked habits with their current streak, and the if-then rules with their quarter.',
+      inputSchema: { year: goalFields.year.optional() },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const current = today()
+          const year = (args['year'] as number | undefined) ?? defaultGoalYear(current)
+          const { goals, rules } = store.listGoals()
+          const habits = store.listHabits()
+          return {
+            year,
+            funded: `${fundedCount(goals, year)} of ${MAX_FUNDED_GOALS_PER_YEAR}`,
+            goals: goals
+              .filter((goal) => goal.year === year)
+              .map((goal) => ({
+                ...goal,
+                habits: habits
+                  .filter((habit) => habit.goalId === goal.id)
+                  .map((habit) => {
+                    const index = indexLogs(store.listLogsForHabit(habit.id))
+                    return {
+                      name: habit.name,
+                      ...(habit.archivedDate !== undefined
+                        ? { archived: true }
+                        : { currentStreak: currentStreak(habit, index, current), unit: streakUnit(habit) }),
+                    }
+                  }),
+                rules: rules.filter((rule) => rule.goalId === goal.id).map(ruleSummary),
+              })),
+          }
+        }),
+    },
+    {
+      name: 'tally_create_goal',
+      title: 'Create a goal',
+      description:
+        'Creates a yearly goal card. A 6th funded goal in the same year is refused: unfund one first, or create it unfunded.',
+      inputSchema: {
+        ...goalFields,
+        why: goalFields.why.optional(),
+        feeling: goalFields.feeling.optional(),
+        year: goalFields.year.optional().describe('Default: next year in December, this year otherwise.'),
+        funded: goalFields.funded.optional().describe('Default false. At most 5 funded goals per year.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const input = parseGoalInput({
+            ...args,
+            difficulty: String(args['difficulty']).toUpperCase(),
+            year: args['year'] ?? defaultGoalYear(today()),
+          })
+          return { dataSource: source, created: store.createGoal(input) }
+        }),
+    },
+    {
+      name: 'tally_update_goal',
+      title: 'Update a goal',
+      description:
+        'Changes fields of a goal (by id, title or part of the title); fields left out keep their value. Funding a 6th goal in a year is refused.',
+      inputSchema: {
+        goal: z.string().min(1).describe('Goal id, title or a unique part of the title.'),
+        title: goalFields.title.optional(),
+        difficulty: goalFields.difficulty.optional(),
+        why: goalFields.why.optional(),
+        feeling: goalFields.feeling.optional(),
+        year: goalFields.year.optional(),
+        funded: goalFields.funded.optional(),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const { id, ...saved } = resolveGoal(store.listGoals().goals, String(args['goal']))
+          const changes = Object.fromEntries(
+            ['title', 'why', 'feeling', 'year', 'funded'].flatMap((key) =>
+              args[key] === undefined ? [] : [[key, args[key]]],
+            ),
+          )
+          const difficulty =
+            args['difficulty'] === undefined ? saved.difficulty : String(args['difficulty']).toUpperCase()
+          const input = parseGoalInput({ ...saved, ...changes, difficulty })
+          return { dataSource: source, updated: store.updateGoal(id, input) }
+        }),
+    },
+    {
+      name: 'tally_delete_goal',
+      title: 'Delete a goal',
+      description:
+        'Deletes a goal and its if-then rules. Its habits are kept, just unlinked. To keep a goal around without working on it, unfund it instead.',
+      inputSchema: { goal: z.string().min(1).describe('Goal id, title or a unique part of the title.') },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const goal = resolveGoal(store.listGoals().goals, String(args['goal']))
+          store.deleteGoal(goal.id)
+          return { dataSource: source, deleted: { id: goal.id, title: goal.title, year: goal.year } }
+        }),
+    },
+    {
+      name: 'tally_link_habit',
+      title: 'Link a habit to a goal',
+      description:
+        'Links a habit to a goal (a habit belongs to at most one goal, so this replaces any earlier link), or unlinks it with goal: null.',
+      inputSchema: {
+        habit: habitArg,
+        goal: z
+          .string()
+          .min(1)
+          .nullable()
+          .describe('Goal id, title or a unique part of the title; null unlinks.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const goal =
+            args['goal'] === null ? null : resolveGoal(store.listGoals().goals, String(args['goal']))
+          const input = parseHabitInput({ ...habitInputFrom(habit), goalId: goal?.id ?? null })
+          store.updateHabit(habit.id, input)
+          return { dataSource: source, habit: habit.name, goal: goal ? goal.title : null }
+        }),
+    },
+    {
+      name: 'tally_add_goal_rule',
+      title: 'Add an if-then rule',
+      description:
+        'Adds an "If X happens, then I will Y" rule to a goal. The quarter defaults to the current one; pass null for none.',
+      inputSchema: {
+        goal: z.string().min(1).describe('Goal id, title or a unique part of the title.'),
+        if: z.string().min(1).max(300).describe('e.g. "If I travel for work"'),
+        then: z.string().min(1).max(300).describe('e.g. "then I do 10 cards on the plane"'),
+        quarter: z
+          .number()
+          .int()
+          .min(1)
+          .max(4)
+          .nullable()
+          .optional()
+          .describe('1–4. Default: the current quarter.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const goal = resolveGoal(store.listGoals().goals, String(args['goal']))
+          const input = parseGoalRuleInput({
+            ifText: args['if'],
+            thenText: args['then'],
+            quarter: args['quarter'] === undefined ? quarterOf(today()) : args['quarter'],
+          })
+          return {
+            dataSource: source,
+            goal: goal.title,
+            added: ruleSummary(store.addGoalRule(goal.id, input)),
+          }
+        }),
+    },
+    {
+      name: 'tally_remove_goal_rule',
+      title: 'Remove an if-then rule',
+      description: 'Deletes one if-then rule by its id (see tally_list_goals).',
+      inputSchema: { rule: z.string().min(1).describe('Rule id.') },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          store.deleteGoalRule(String(args['rule']))
+          return { dataSource: source, removed: String(args['rule']) }
         }),
     },
     {

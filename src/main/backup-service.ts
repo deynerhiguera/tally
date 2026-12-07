@@ -61,7 +61,12 @@ export class BackupService {
       token,
       fileName: basename(path),
       summary: summarizeBackup(backup),
-      current: { habits: current.habits.length, logs: current.logs.length, reviews: current.reviews.length },
+      current: {
+        habits: current.habits.length,
+        logs: current.logs.length,
+        reviews: current.reviews.length,
+        goals: current.goals.length,
+      },
     }
   }
 
@@ -75,8 +80,9 @@ export class BackupService {
     const safetyBackupPath = join(this.safetyDir, `before-import-${stamp}.json`)
     this.writeBackup(safetyBackupPath)
 
-    // A backup without reviews (older format) keeps the reviews already saved.
-    this.store().replaceAll(backup.habits, backup.logs, backup.reviews)
+    // Lists missing from an older backup (reviews, focus) keep what is already saved.
+    const { habits, logs, ...extras } = backup
+    this.store().replaceAll(habits, logs, extras)
     this.pending = null
     return { safetyBackupPath }
   }
@@ -86,10 +92,10 @@ export class BackupService {
   }
 
   private writeBackup(path: string): void {
-    const { habits, logs, reviews } = this.store().exportAll()
+    const { habits, logs, ...extras } = this.store().exportAll()
     writeFileSync(
       path,
-      `${JSON.stringify(createBackup(habits, logs, this.now(), reviews), null, 2)}\n`,
+      `${JSON.stringify(createBackup(habits, logs, this.now(), extras), null, 2)}\n`,
       'utf8',
     )
   }
