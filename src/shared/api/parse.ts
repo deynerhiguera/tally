@@ -222,6 +222,7 @@ export function parsePreferencesChange(value: unknown): Partial<Preferences> {
   for (const [key, entry] of Object.entries(value)) {
     if (key === 'showInMenuBar') change.showInMenuBar = parseBoolean(entry, key)
     else if (key === 'reminderEnabled') change.reminderEnabled = parseBoolean(entry, key)
+    else if (key === 'missAlertEnabled') change.missAlertEnabled = parseBoolean(entry, key)
     else if (key === 'reminderTime') {
       if (typeof entry !== 'string' || !isTimeOfDay(entry)) fail('reminderTime must be HH:mm.')
       change.reminderTime = entry

@@ -5,7 +5,12 @@ import type { Preferences, TallyApi } from '@shared/api/tally-api'
 import { renderApp } from '../test/render'
 
 function preferencesApi(showInMenuBar: boolean): TallyApi['preferences'] {
-  let current: Preferences = { showInMenuBar, reminderEnabled: false, reminderTime: '21:00' }
+  let current: Preferences = {
+    showInMenuBar,
+    reminderEnabled: false,
+    reminderTime: '21:00',
+    missAlertEnabled: true,
+  }
   return {
     get: vi.fn(async () => current),
     update: vi.fn(async (change) => (current = { ...current, ...change })),

@@ -19,7 +19,15 @@ import {
   type HabitLog,
   type LogValue,
 } from '@shared/domain/habit'
-import { bestStreak, currentStreak, effortBreakdown, streakUnit, successRate } from '@shared/domain/stats'
+import { comebacks, missedTwiceRuns, missState } from '@shared/domain/miss-twice'
+import {
+  bestStreak,
+  currentStreak,
+  effortBreakdown,
+  lastScoredDay,
+  streakUnit,
+  successRate,
+} from '@shared/domain/stats'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
 import type { HabitStore } from '../main/db/habit-store'
 import type { DataSourceName, WithStore } from './store-access'
@@ -355,6 +363,61 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             .listLogsInRange(from, to)
             .filter((log) => only === undefined || log.habitId === only.id)
           return { from, to, logs: logs.map((log) => ({ ...log, habit: names.get(log.habitId) })) }
+        }),
+    },
+    {
+      name: 'tally_get_missed_twice',
+      title: 'Never miss twice',
+      description:
+        "Habits missed two or more times in a row (days; weeks for weekly goals, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on.",
+      inputSchema: {
+        from: dateArg.optional().describe('YYYY-MM-DD. Default: 29 days before `to`.'),
+        to: dateArg.optional().describe('YYYY-MM-DD. Default: today.'),
+      },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const current = today()
+          const to = args['to'] === undefined ? current : parseDate(args['to'], 'to')
+          const from = args['from'] === undefined ? addDays(to, -29) : parseDate(args['from'], 'from')
+          if (from > to) throw new InvalidInputError('from must be on or before to.')
+          if (addDays(from, 365) < to) throw new InvalidInputError('Ask for at most 366 days at a time.')
+          const scored = store
+            .listHabits()
+            .filter(
+              (habit) =>
+                habit.startDate <= to && !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
+            )
+          const results = scored.map((habit) => {
+            const index = indexLogs(store.listLogsForHabit(habit.id))
+            return {
+              habit,
+              runs: missedTwiceRuns(habit, index, from, to, current),
+              comebacks: comebacks(habit, index, from, to, current),
+              state: lastScoredDay(habit, current) === current ? missState(habit, index, current) : 'ok',
+            }
+          })
+          return {
+            from,
+            to,
+            missedTwice: results
+              .filter((result) => result.runs.length > 0)
+              .map(({ habit, runs, comebacks }) => ({
+                habit: habit.name,
+                id: habit.id,
+                unit: streakUnit(habit),
+                runs: runs.map(({ start, end, misses }) => ({ start, end, misses })),
+                comebacks,
+              })),
+            comebacks: results.map(({ habit, comebacks }) => ({
+              habit: habit.name,
+              unit: streakUnit(habit),
+              count: comebacks,
+            })),
+            needsAttentionToday: results
+              .filter((result) => result.state !== 'ok')
+              .map(({ habit, state }) => ({ habit: habit.name, state })),
+          }
         }),
     },
     {

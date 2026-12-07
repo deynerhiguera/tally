@@ -26,7 +26,7 @@ let testReminder: ReturnType<typeof vi.fn<() => void>>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tally-ipc-'))
-  prefs = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00' }
+  prefs = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00', missAlertEnabled: true }
   sources = new DataSources(dir, new SettingsStore(dir))
   const noDialogs = { chooseSavePath: async () => null, chooseOpenPath: async () => null }
   testReminder = vi.fn<() => void>()

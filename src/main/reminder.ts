@@ -17,11 +17,11 @@ export interface ReminderState {
  * reminder missed while the Mac slept still arrives shortly after waking, but opening the
  * app late in the evening does not trigger an old reminder.
  */
-export function isReminderDue(now: Date, state: ReminderState): boolean {
+export function isReminderDue(now: Date, state: ReminderState, catchUpMinutes = CATCH_UP_MINUTES): boolean {
   if (!state.enabled || state.lastSentOn === toIsoDate(now)) return false
   const minutesNow = now.getHours() * 60 + now.getMinutes()
   const due = timeToMinutes(state.time)
-  return minutesNow >= due && minutesNow < due + CATCH_UP_MINUTES
+  return minutesNow >= due && minutesNow < due + catchUpMinutes
 }
 
 /** Notification text for the number of habits still open today; null when there is nothing to remind. */

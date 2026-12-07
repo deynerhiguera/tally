@@ -6,12 +6,25 @@ import {
   type IpcChannelName,
   type Preferences,
 } from '@shared/api/tally-api'
-import { logicalDateOf, parseIsoDate, toIsoDate, weekStartOf, type IsoDate } from '@shared/domain/date'
+import {
+  addDays,
+  logicalDateOf,
+  parseIsoDate,
+  toIsoDate,
+  weekStartOf,
+  type IsoDate,
+} from '@shared/domain/date'
 import { BackupService, type FileDialogs } from './backup-service'
 import { DataSources } from './data-sources'
 import { SettingsStore, type Settings } from './settings-store'
 import { createIpcHandlers, type IpcDeps, type PreferencesService } from './ipc-handlers'
 import { isReminderDue, reminderMessage } from './reminder'
+import {
+  MISS_ALERT_CATCH_UP_MINUTES,
+  MISS_ALERT_LOG_DAYS,
+  MISS_ALERT_TIME,
+  missAlertMessage,
+} from './miss-alert'
 import { TrayController } from './tray'
 import { buildTraySummary } from './tray-summary'
 
@@ -21,6 +34,7 @@ let minuteTimer: NodeJS.Timeout | null = null
 // Shown notifications are kept referenced until clicked or closed, or they can be garbage-collected.
 const shownNotifications = new Set<Notification>()
 let reminderSentOn: IsoDate | null = null
+let missAlertSentOn: IsoDate | null = null
 let sources: DataSources | null = null
 
 // `npm run dev` gets its own data folder, so development never touches the data of the
@@ -44,7 +58,8 @@ if (!app.requestSingleInstanceLock()) {
     tray = menuBar
     menuBar.setVisible(settings.get().showInMenuBar)
     // Every minute: refresh the menu bar when the habit day rolls over at 04:00, and send the
-    // daily reminder when it is due (this also catches up shortly after the Mac wakes from sleep).
+    // daily reminder and the morning "never miss twice" alert when they are due (this also
+    // catches up after the Mac wakes from sleep).
     let lastDay = logicalDateOf(new Date())
     minuteTimer = setInterval(() => {
       const now = new Date()
@@ -57,6 +72,16 @@ if (!app.requestSingleInstanceLock()) {
       if (isReminderDue(now, { enabled: reminderEnabled, time: reminderTime, lastSentOn: reminderSentOn })) {
         reminderSentOn = toIsoDate(now)
         const message = reminderMessage(todaySummary(opened).open)
+        if (message) showReminder(message)
+      }
+      const missAlert = {
+        enabled: settings.get().missAlertEnabled,
+        time: MISS_ALERT_TIME,
+        lastSentOn: missAlertSentOn,
+      }
+      if (isReminderDue(now, missAlert, MISS_ALERT_CATCH_UP_MINUTES)) {
+        missAlertSentOn = toIsoDate(now)
+        const message = morningMissAlert(opened)
         if (message) showReminder(message)
       }
     }, 60_000)
@@ -165,8 +190,8 @@ const fileDialogs: FileDialogs = {
 }
 
 function toPreferences(settings: Settings): Preferences {
-  const { showInMenuBar, reminderEnabled, reminderTime } = settings
-  return { showInMenuBar, reminderEnabled, reminderTime }
+  const { showInMenuBar, reminderEnabled, reminderTime, missAlertEnabled } = settings
+  return { showInMenuBar, reminderEnabled, reminderTime, missAlertEnabled }
 }
 
 /**
@@ -189,6 +214,13 @@ function todaySummary(dataSources: DataSources) {
   const store = dataSources.active()
   const today = logicalDateOf(new Date())
   return buildTraySummary(store.listHabits(), store.listLogsInRange(weekStartOf(today), today), today)
+}
+
+function morningMissAlert(dataSources: DataSources): string | null {
+  const store = dataSources.active()
+  const today = logicalDateOf(new Date())
+  const logs = store.listLogsInRange(addDays(today, -MISS_ALERT_LOG_DAYS), today)
+  return missAlertMessage(store.listHabits(), logs, today)
 }
 
 function showReminder(body: string): void {

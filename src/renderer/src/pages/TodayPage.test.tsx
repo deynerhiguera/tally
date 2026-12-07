@@ -228,4 +228,39 @@ describe('TodayPage', () => {
       effort: 'MINIMUM',
     })
   })
+
+  it('highlights habits missed once, missed twice, or behind this week', async () => {
+    const start = { kind: 'BUILD', startDate: '2026-11-20' } as const
+    const once: Habit = { ...start, id: 'once', name: 'Once', target: { type: 'DAILY_CHECK' } }
+    const twice: Habit = { ...start, id: 'twice', name: 'Twice', target: { type: 'DAILY_CHECK' } }
+    const fine: Habit = { ...start, id: 'fine', name: 'Fine', target: { type: 'DAILY_CHECK' } }
+    const gym: Habit = { ...start, id: 'gym', name: 'Gym', target: { type: 'WEEKLY_GOAL', min: 3 } }
+    const logs: HabitLog[] = [
+      { habitId: 'once', date: '2026-11-25', value: { type: 'CHECK', done: true } },
+      { habitId: 'twice', date: '2026-11-24', value: { type: 'CHECK', done: true } },
+      { habitId: 'fine', date: '2026-11-26', value: { type: 'CHECK', done: true } },
+    ]
+    renderApp('/', createMemoryRepository({ habits: [once, twice, fine, gym], logs }))
+
+    await screen.findByText('Once', { selector: '.habit-name' })
+    expect(within(row('Once')).getByText("Don't miss twice")).toBeInTheDocument()
+    expect(within(row('Twice')).getByText('Missed twice')).toBeInTheDocument()
+    expect(row('Twice')).toHaveClass('row-missed-twice')
+    expect(within(row('Gym')).getByText('Behind this week')).toBeInTheDocument()
+    expect(row('Fine')).not.toHaveClass('row-missed-once')
+    expect(within(row('Fine')).queryByText(/miss/i)).not.toBeInTheDocument()
+  })
+
+  it('shows no miss highlights on a past day', async () => {
+    const twice: Habit = {
+      kind: 'BUILD',
+      startDate: '2026-11-20',
+      id: 'twice',
+      name: 'Twice',
+      target: { type: 'DAILY_CHECK' },
+    }
+    renderApp('/?date=2026-11-26', createMemoryRepository({ habits: [twice] }))
+    expect(await screen.findByText('Twice', { selector: '.habit-name' })).toBeInTheDocument()
+    expect(screen.queryByText('Missed twice')).not.toBeInTheDocument()
+  })
 })

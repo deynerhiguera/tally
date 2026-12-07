@@ -227,6 +227,8 @@ describe('parsePreferencesChange', () => {
       reminderTime: '21:30',
     })
     expect(() => parsePreferencesChange({ reminderTime: '9pm' })).toThrow('reminderTime must be HH:mm.')
+    expect(parsePreferencesChange({ missAlertEnabled: false })).toEqual({ missAlertEnabled: false })
+    expect(() => parsePreferencesChange({ missAlertEnabled: 'no' })).toThrow(InvalidInputError)
     expect(parsePreferencesChange({})).toEqual({})
     expect(() => parsePreferencesChange({ showInMenuBar: 'no' })).toThrow(InvalidInputError)
     expect(() => parsePreferencesChange({ demoMode: true })).toThrow('not a known preference')

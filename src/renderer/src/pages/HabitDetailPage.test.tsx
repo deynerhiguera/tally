@@ -199,4 +199,13 @@ describe('HabitDetailPage', () => {
     expect(await screen.findByRole('heading', { name: 'Anki' })).toBeInTheDocument()
     expect(within(screen.getByLabelText('Statistics')).queryByText('Full vs minimum')).not.toBeInTheDocument()
   })
+
+  it('counts comebacks after a single miss', async () => {
+    const habit: Habit = { ...base, id: 'anki', name: 'Anki', target: { type: 'DAILY_CHECK' } }
+    // 20 ✓, 21 ✗, 22 ✓ (comeback), 23 ✗, 24 ✗, 25 ✓ (not a comeback), 26 ✓.
+    const logs = ['2026-11-20', '2026-11-22', '2026-11-25', '2026-11-26'].map((d) => log('anki', d, done))
+    renderApp('/habits/anki', createMemoryRepository({ habits: [habit], logs }))
+    expect(await screen.findByRole('heading', { name: 'Anki' })).toBeInTheDocument()
+    expect(stat('Comebacks')).toHaveTextContent('1done the day after a single miss')
+  })
 })

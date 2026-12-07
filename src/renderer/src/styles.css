@@ -1151,3 +1151,52 @@ p.minimum-version {
 .swatch.cell-minimum {
   opacity: 0.55;
 }
+
+/* Never miss twice */
+:root {
+  --warn: #8a5a00;
+  --warn-bg: #fdf1d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warn: #f2c36b;
+    --warn-bg: #3d2f12;
+  }
+}
+
+.habit-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.miss-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.miss-badge.miss-missed-once,
+.miss-badge.miss-behind {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.miss-badge.miss-missed-twice {
+  color: var(--fail);
+  background: var(--fail-bg);
+}
+
+.today-row.row-missed-twice {
+  border-left-color: var(--fail);
+  background: var(--fail-bg);
+}
+
+.today-row.row-behind {
+  border-left-color: var(--warn);
+}

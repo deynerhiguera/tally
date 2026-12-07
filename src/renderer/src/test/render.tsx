@@ -21,7 +21,12 @@ const noDemo: TallyApi['demo'] = {
 }
 
 const defaultPreferences = (): TallyApi['preferences'] => {
-  let current: Preferences = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00' }
+  let current: Preferences = {
+    showInMenuBar: true,
+    reminderEnabled: false,
+    reminderTime: '21:00',
+    missAlertEnabled: true,
+  }
   return {
     get: async () => current,
     update: async (change) => (current = { ...current, ...change }),

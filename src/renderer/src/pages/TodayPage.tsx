@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { addDays, parseIsoDate, weekStartOf, type IsoDate } from '@shared/domain/date'
+import { addDays, parseIsoDate, type IsoDate } from '@shared/domain/date'
 import {
   evaluateDay,
   indexLogs,
@@ -10,6 +10,7 @@ import {
   type DayStatus,
 } from '@shared/domain/evaluate'
 import { supportsMinimum, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
+import { MISS_LOOKBACK_DAYS, missState, type MissState } from '@shared/domain/miss-twice'
 import { useApi } from '../api/useApi'
 import { StatusPill } from '../components/StatusPill'
 import { CheckControl } from '../components/log-controls/CheckControl'
@@ -66,6 +67,19 @@ interface Row {
   status: DayStatus
   weekCount: number
   monthCount: number
+  miss: MissState
+}
+
+const MISS_BADGE: Record<Exclude<MissState, 'ok'>, { text: string; title: string }> = {
+  'missed-once': {
+    text: "Don't miss twice",
+    title: 'Missed last time. Doing it today keeps it to a single miss.',
+  },
+  'missed-twice': { text: 'Missed twice', title: 'Missed two times in a row. Get back on track today.' },
+  behind: {
+    text: 'Behind this week',
+    title: 'Below pace for this week, or the goal can no longer be reached.',
+  },
 }
 
 /** Log every habit for one day (today by default; `?date=YYYY-MM-DD` for past days). */
@@ -74,7 +88,8 @@ export function TodayPage() {
   const [params, setParams] = useSearchParams()
   const current = today()
   const date = selectedDate(params.get('date'), current)
-  const weekStart = weekStartOf(date)
+  // Enough history for the week's totals and for "never miss twice".
+  const from = addDays(date, -MISS_LOOKBACK_DAYS)
   const [habits, setHabits] = useState<Habit[] | null>(null)
   const [logs, setLogs] = useState<HabitLog[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +98,7 @@ export function TodayPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([api.habits.list(), api.logs.listRange(weekStart, date)]).then(
+    Promise.all([api.habits.list(), api.logs.listRange(from, date)]).then(
       ([nextHabits, nextLogs]) => {
         if (!active) return
         setHabits(nextHabits)
@@ -94,7 +109,7 @@ export function TodayPage() {
     return () => {
       active = false
     }
-  }, [api, weekStart, date, refresh])
+  }, [api, from, date, refresh])
 
   async function write(action: () => Promise<void>) {
     setError(null)
@@ -118,16 +133,25 @@ export function TodayPage() {
         status: evaluateDay(habit, index, date, current),
         weekCount: weekCountThrough(index, date),
         monthCount: monthCountThrough(index, date),
+        // Only today: on a past day, "yesterday" means something else.
+        miss: date === current ? missState(habit, index, current) : 'ok',
       }
     })
   const count = (status: DayStatus) => rows.filter((row) => row.status === status).length
 
-  const renderRow = ({ habit, value, status, weekCount, monthCount }: Row) => (
-    <li key={habit.id} className={`today-row row-${status}`}>
+  const renderRow = ({ habit, value, status, weekCount, monthCount, miss }: Row) => (
+    <li key={habit.id} className={`today-row row-${status} ${miss === 'ok' ? '' : `row-${miss}`}`}>
       <div className="today-habit">
-        <Link to={`/habits/${habit.id}`} className="habit-name">
-          {habit.name}
-        </Link>
+        <span className="habit-title">
+          <Link to={`/habits/${habit.id}`} className="habit-name">
+            {habit.name}
+          </Link>
+          {miss !== 'ok' && (
+            <span className={`miss-badge miss-${miss}`} title={MISS_BADGE[miss].title}>
+              {MISS_BADGE[miss].text}
+            </span>
+          )}
+        </span>
         <span className="muted">{describeTarget(habit.target)}</span>
         {hasMinimum(habit) && <span className="muted minimum-version">Minimum: {habit.minimumVersion}</span>}
         {value?.note && habit.target.type !== 'DAILY_SCALE' && (

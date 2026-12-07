@@ -189,6 +189,55 @@ describe('logging', () => {
   })
 })
 
+describe('never miss twice', () => {
+  it('lists runs of misses, comebacks and what needs attention today', () => {
+    const result = call('tally_get_missed_twice')
+    expect(result).toMatchObject({ from: '2026-10-29', to: '2026-11-27' })
+    expect(result.missedTwice).toEqual(
+      expect.arrayContaining([
+        {
+          habit: 'Anki review',
+          id: expect.any(String),
+          unit: 'day',
+          runs: [{ start: '2026-11-01', end: '2026-11-24', misses: 24 }],
+          comebacks: 0,
+        },
+        expect.objectContaining({
+          habit: 'Basketball',
+          unit: 'week',
+          runs: [{ start: '2026-11-01', end: '2026-11-22', misses: 4 }],
+        }),
+      ]),
+    )
+    expect(result.missedTwice.map((entry: { habit: string }) => entry.habit)).not.toContain('Sweets')
+    expect(result.comebacks.map((entry: { habit: string }) => entry.habit)).not.toContain('Stress')
+    expect(result.needsAttentionToday).toEqual(
+      expect.arrayContaining([
+        { habit: 'Basketball', state: 'behind' },
+        { habit: 'Wake up', state: 'missed-twice' },
+      ]),
+    )
+    expect(result.needsAttentionToday.map((entry: { habit: string }) => entry.habit)).not.toContain(
+      'Anki review',
+    )
+  })
+
+  it('counts comebacks in the range', () => {
+    call('tally_log', { habit: 'Wake up', date: '2026-11-24', time: '05:00' })
+    call('tally_log', { habit: 'Wake up', date: '2026-11-26', time: '05:00' })
+    const result = call('tally_get_missed_twice', { from: '2026-11-25', to: '2026-11-27' })
+    expect(result.comebacks).toContainEqual({ habit: 'Wake up', unit: 'day', count: 1 })
+    expect(result.needsAttentionToday).not.toContainEqual(expect.objectContaining({ habit: 'Wake up' }))
+  })
+
+  it('validates the range', () => {
+    expect(call('tally_get_missed_twice', { from: '2026-11-27', to: '2026-11-01' }).error).toMatch(
+      'from must be',
+    )
+    expect(call('tally_get_missed_twice', { from: '2025-01-01', to: '2026-11-01' }).error).toMatch('366')
+  })
+})
+
 describe('minimum version', () => {
   it('sets a minimum version and returns it from the habit tools', () => {
     const updated = call('tally_update_habit', { habit: 'Anki', minimumVersion: '10 cards' })

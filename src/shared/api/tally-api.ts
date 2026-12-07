@@ -45,6 +45,8 @@ export interface Preferences {
   /** Send a notification at `reminderTime` when habits are still open that day. */
   reminderEnabled: boolean
   reminderTime: TimeOfDay
+  /** Send a "never miss twice" notification at 06:00 for good habits missed yesterday. */
+  missAlertEnabled: boolean
 }
 
 export type ExportResult = { saved: false } | { saved: true; path: string }

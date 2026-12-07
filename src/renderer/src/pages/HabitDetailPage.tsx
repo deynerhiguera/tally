@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { addDays, eachDay, type IsoDate } from '@shared/domain/date'
 import { evaluateDay, indexLogs } from '@shared/domain/evaluate'
 import { supportsMinimum, type Habit, type HabitLog } from '@shared/domain/habit'
+import { comebacks } from '@shared/domain/miss-twice'
 import {
   averageMinutesFromGoal,
   bestStreak,
@@ -169,6 +170,11 @@ export function HabitDetailPage() {
               label="All time"
               value={percent(allTime.rate)}
               detail={`${allTime.successes} of ${plural(allTime.scored, unit)}`}
+            />
+            <Stat
+              label="Comebacks"
+              value={String(comebacks(habit, index, habit.startDate, end, current))}
+              detail={`done the ${unit} after a single miss`}
             />
           </>
         )}
