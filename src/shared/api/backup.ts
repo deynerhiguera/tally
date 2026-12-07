@@ -7,10 +7,13 @@ import {
   type FocusDecision,
   type FocusPeriod,
 } from '../domain/focus'
+import { fundingProblem, type Goal, type GoalRule } from '../domain/goal'
 import type { WeeklyReview } from '../domain/review'
 import {
   InvalidInputError,
   parseDate,
+  parseGoalInput,
+  parseGoalRuleInput,
   parseHabitInput,
   parseHabitLog,
   parseId,
@@ -29,8 +32,10 @@ import {
  * - 5: optional `area` on habits.
  * - 6: optional `minimumVersion` on habits, `effort: 'MINIMUM'` on check and count logs, and a
  *   `reviews` list (weekly reviews). A file without `reviews` keeps the reviews already saved.
- * - 7: optional `reward` on habits, and `focusPeriods` + `focusDecisions` (focus habit of the
- *   month). A file without them keeps the saved focus periods whose habit is still there.
+ * - 7: optional `reward` and `goalId` on habits, `focusPeriods` + `focusDecisions` (focus habit
+ *   of the month) and `goals` + `goalRules` (yearly goal cards with if-then rules). A file
+ *   without focus keeps the saved focus periods whose habit is still there; a file without
+ *   goals keeps the saved goals, rules and habit links.
  * Each version only adds optional fields, so older files import unchanged.
  */
 export const BACKUP_SCHEMA_VERSION = 7
@@ -46,6 +51,10 @@ export interface BackupExtras {
   focusPeriods?: FocusPeriod[]
   /** End-of-month focus decisions (version 7), only together with `focusPeriods`. */
   focusDecisions?: FocusDecision[]
+  /** Yearly goals (version 7). */
+  goals?: Goal[]
+  /** If-then rules of the goals (version 7), only together with `goals`. */
+  goalRules?: GoalRule[]
 }
 
 /** A complete copy of the user's data. Habits are listed in display order. */
@@ -67,6 +76,8 @@ export interface BackupSummary {
   lastDate: IsoDate | null
   /** Weekly reviews in the file, or null when the file has none (older format): saved reviews are kept. */
   reviews: number | null
+  /** Goals in the file, or null when the file has none (older format): saved goals are kept. */
+  goals: number | null
 }
 
 export function createBackup(
@@ -84,6 +95,8 @@ export function createBackup(
     reviews: extras.reviews ?? [],
     focusPeriods: extras.focusPeriods ?? [],
     focusDecisions: extras.focusDecisions ?? [],
+    goals: extras.goals ?? [],
+    goalRules: extras.goalRules ?? [],
   }
 }
 
@@ -97,6 +110,7 @@ export function summarizeBackup(backup: Backup): BackupSummary {
     firstDate: dates[0] ?? null,
     lastDate: dates.at(-1) ?? null,
     reviews: backup.reviews?.length ?? null,
+    goals: backup.goals?.length ?? null,
   }
 }
 
@@ -202,7 +216,59 @@ export function parseBackup(value: unknown): Backup {
       return decision
     })
   }
+  const goals = value['goals']
+  if (goals !== undefined) {
+    if (!Array.isArray(goals)) fail('The backup goal list is not a list.')
+    parsed.goals = []
+    for (const [i, raw] of goals.entries()) {
+      const goal = parseGoal(raw, i)
+      if (parsed.goals.some((g) => g.id === goal.id)) fail('The backup contains the same goal twice.')
+      const problem = fundingProblem(parsed.goals, goal)
+      if (problem) fail(`Goal ${i + 1}: ${problem}`)
+      parsed.goals.push(goal)
+    }
+    const goalIds = new Set(parsed.goals.map((goal) => goal.id))
+    for (const [i, habit] of habits.entries()) {
+      if (habit.goalId !== undefined && !goalIds.has(habit.goalId)) {
+        fail(`Habit ${i + 1} belongs to a goal that is not in the backup.`)
+      }
+    }
+    const rawRules = value['goalRules'] ?? []
+    if (!Array.isArray(rawRules)) fail('The backup goal rule list is not a list.')
+    const ruleIds = new Set<string>()
+    parsed.goalRules = rawRules.map((raw: unknown, i: number) => {
+      const rule = parseGoalRule(raw, i, goalIds)
+      if (ruleIds.has(rule.id)) fail('The backup contains the same goal rule twice.')
+      ruleIds.add(rule.id)
+      return rule
+    })
+  }
   return parsed
+}
+
+/** Runs `parse`, prefixing any error with where it happened. */
+function located<T>(where: string, parse: () => T): T {
+  try {
+    return parse()
+  } catch (error) {
+    fail(`${where}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function parseGoal(raw: unknown, i: number): Goal {
+  const where = `Goal ${i + 1}`
+  if (!isRecord(raw)) fail(`${where} is not an object.`)
+  return located(where, () => ({ id: parseId(raw['id']), ...parseGoalInput(raw) }))
+}
+
+function parseGoalRule(raw: unknown, i: number, goals: ReadonlySet<string>): GoalRule {
+  const where = `Goal rule ${i + 1}`
+  if (!isRecord(raw)) fail(`${where} is not an object.`)
+  if (typeof raw['goalId'] !== 'string' || !goals.has(raw['goalId'])) {
+    fail(`${where} belongs to a goal that is not in the backup.`)
+  }
+  const goalId = raw['goalId']
+  return located(where, () => ({ id: parseId(raw['id']), goalId, ...parseGoalRuleInput(raw) }))
 }
 
 function parseFocusPeriod(raw: unknown, i: number, habits: ReadonlyMap<string, Habit>): FocusPeriod {

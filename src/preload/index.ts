@@ -49,6 +49,14 @@ const api: TallyApi = {
     set: (habitId, startDate) => ipcRenderer.invoke(IpcChannel.focusSet, habitId, startDate),
     decide: (input) => ipcRenderer.invoke(IpcChannel.focusDecide, input),
   },
+  goals: {
+    list: () => ipcRenderer.invoke(IpcChannel.goalsList),
+    create: (input) => ipcRenderer.invoke(IpcChannel.goalsCreate, input),
+    update: (id, input) => ipcRenderer.invoke(IpcChannel.goalsUpdate, id, input),
+    delete: (id) => ipcRenderer.invoke(IpcChannel.goalsDelete, id),
+    addRule: (goalId, input) => ipcRenderer.invoke(IpcChannel.goalsAddRule, goalId, input),
+    deleteRule: (ruleId) => ipcRenderer.invoke(IpcChannel.goalsDeleteRule, ruleId),
+  },
   reviews: {
     list: () => ipcRenderer.invoke(IpcChannel.reviewsList),
     save: (review) => ipcRenderer.invoke(IpcChannel.reviewsSave, review),

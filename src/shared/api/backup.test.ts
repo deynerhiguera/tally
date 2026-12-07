@@ -245,6 +245,48 @@ describe('focus in backups', () => {
   })
 })
 
+describe('goals in backups', () => {
+  const goal = {
+    id: 'g1',
+    title: 'C1 English',
+    difficulty: 'HARD',
+    why: 'Abroad',
+    feeling: 'Free',
+    year: 2027,
+    funded: true,
+  } as const
+  const rule = { id: 'r1', goalId: 'g1', ifText: 'If tired', thenText: 'then 5 cards', quarter: 4 } as const
+  const withGoals = () =>
+    createBackup([{ ...(habits[0] as Habit), goalId: 'g1' }], [], new Date('2026-12-01T10:00:00Z'), {
+      goals: [goal],
+      goalRules: [rule],
+    })
+
+  it('round-trips goals, rules and habit links', () => {
+    expect(roundTrip(withGoals())).toEqual(withGoals())
+    const noRules: Record<string, unknown> = { ...withGoals() }
+    delete noRules['goalRules']
+    expect(roundTrip(noRules).goalRules).toEqual([])
+  })
+
+  const funded = (i: number) => ({ ...goal, id: `g${i}` })
+  it.each([
+    ['a goal list that is not a list', { goals: 'g' }, 'goal list is not a list'],
+    ['a goal that is not an object', { goals: [1] }, 'Goal 1 is not an object'],
+    ['a goal without a title', { goals: [{ ...goal, title: '' }] }, 'Goal 1: title is required'],
+    ['the same goal twice', { goals: [goal, goal] }, 'same goal twice'],
+    ['six funded goals in a year', { goals: [1, 2, 3, 4, 5, 6].map(funded) }, 'Goal 6: You already have 5'],
+    ['a habit linked to a missing goal', { goals: [] }, 'Habit 1 belongs to a goal'],
+    ['a rule list that is not a list', { goalRules: 'r' }, 'rule list is not a list'],
+    ['a rule that is not an object', { goalRules: [null] }, 'Goal rule 1 is not an object'],
+    ['a rule of a missing goal', { goalRules: [{ ...rule, goalId: 'z' }] }, 'belongs to a goal that is not'],
+    ['a rule with a bad quarter', { goalRules: [{ ...rule, quarter: 5 }] }, 'Goal rule 1: quarter'],
+    ['the same rule twice', { goalRules: [rule, rule] }, 'same goal rule twice'],
+  ])('rejects %s', (_, change, message) => {
+    expect(() => roundTrip({ ...withGoals(), ...change })).toThrow(message)
+  })
+})
+
 describe('summarizeBackup', () => {
   it('counts habits and logs and finds the date range', () => {
     expect(summarizeBackup(backup)).toEqual({
@@ -255,6 +297,7 @@ describe('summarizeBackup', () => {
       firstDate: '2026-10-05',
       lastDate: '2026-11-03',
       reviews: 0,
+      goals: 0,
     })
   })
 

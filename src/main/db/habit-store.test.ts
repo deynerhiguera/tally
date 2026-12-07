@@ -374,3 +374,81 @@ describe('focus habit', () => {
     expect(store.getFocus()).toEqual({ current: null, periods: [], decisions: [] })
   })
 })
+
+describe('goals', () => {
+  const english = {
+    title: 'C1 English',
+    difficulty: 'HARD',
+    why: 'Work abroad',
+    feeling: 'Free',
+    year: 2027,
+    funded: true,
+  } as const
+
+  it('creates, updates, lists and deletes goals with rules, unlinking their habits', () => {
+    const goal = store.createGoal(english)
+    const older = store.createGoal({ ...english, title: 'Old', year: 2026, funded: false })
+    const habit = store.createHabit({ ...anki, goalId: goal.id })
+    expect(store.getHabit(habit.id).goalId).toBe(goal.id)
+
+    expect(store.updateGoal(goal.id, { ...english, feeling: 'Proud' })).toEqual({
+      id: goal.id,
+      ...english,
+      feeling: 'Proud',
+    })
+    const rule = store.addGoalRule(goal.id, { ifText: 'If tired', thenText: 'then 5 cards', quarter: 4 })
+    store.addGoalRule(goal.id, { ifText: 'If travelling', thenText: 'then podcasts' })
+    expect(store.listGoals()).toEqual({
+      goals: [{ ...goal, feeling: 'Proud' }, older],
+      rules: [rule, expect.objectContaining({ ifText: 'If travelling' })],
+    })
+    expect(store.listGoals().rules[1]).not.toHaveProperty('quarter')
+
+    store.deleteGoalRule(rule.id)
+    expect(store.listGoals().rules).toHaveLength(1)
+    store.deleteGoal(goal.id)
+    expect(store.listGoals()).toEqual({ goals: [older], rules: [] })
+    expect(store.getHabit(habit.id)).not.toHaveProperty('goalId')
+  })
+
+  it('refuses a 6th funded goal in a year, missing goals and missing rules', () => {
+    for (let i = 0; i < 5; i++) store.createGoal({ ...english, title: `Goal ${i}` })
+    expect(() => store.createGoal(english)).toThrow('You already have 5 funded goals for 2027')
+    const extra = store.createGoal({ ...english, funded: false })
+    expect(() => store.updateGoal(extra.id, english)).toThrow(InvalidInputError)
+    expect(store.updateGoal(extra.id, { ...english, year: 2028 }).funded).toBe(true)
+    expect(() => store.updateGoal('ghost', english)).toThrow('does not exist')
+    expect(() => store.deleteGoal('ghost')).toThrow('does not exist')
+    expect(() => store.addGoalRule('ghost', { ifText: 'a', thenText: 'b' })).toThrow('does not exist')
+    expect(() => store.deleteGoalRule('ghost')).toThrow('does not exist')
+    expect(() => store.createHabit({ ...anki, goalId: 'ghost' })).toThrow('does not exist')
+    const habit = store.createHabit(anki)
+    expect(() => store.updateHabit(habit.id, { ...anki, goalId: 'ghost' })).toThrow('does not exist')
+  })
+
+  it('exports goals and restores them with a backup that has them', () => {
+    const goal = store.createGoal(english)
+    store.createHabit({ ...anki, goalId: goal.id })
+    store.addGoalRule(goal.id, { ifText: 'If tired', thenText: 'then 5 cards', quarter: 1 })
+    const { habits, logs, ...extras } = store.exportAll()
+    const other = new HabitStore(openDatabase(':memory:'))
+    other.createGoal({ ...english, title: 'Replaced' })
+    other.replaceAll(habits, logs, extras)
+    expect(other.listGoals()).toEqual(store.listGoals())
+    expect(other.listHabits()[0]?.goalId).toBe(goal.id)
+  })
+
+  it('keeps saved goals and habit links on an import without goals', () => {
+    const goal = store.createGoal(english)
+    const habit = store.createHabit({ ...anki, goalId: goal.id })
+    const before = store.listGoals()
+    const withoutLinks = store.exportAll().habits.map((h) => {
+      const copy = { ...h }
+      delete copy.goalId
+      return copy
+    })
+    store.replaceAll(withoutLinks, [])
+    expect(store.listGoals()).toEqual(before)
+    expect(store.getHabit(habit.id).goalId).toBe(goal.id)
+  })
+})

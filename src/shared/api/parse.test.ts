@@ -9,6 +9,8 @@ import {
   parseIdList,
   parseLogValue,
   parseFocusDecisionInput,
+  parseGoalInput,
+  parseGoalRuleInput,
   parseWeeklyReview,
 } from './parse'
 
@@ -290,5 +292,69 @@ describe('parseFocusDecisionInput', () => {
     ['a bad date', { ...keep, date: 'today' }],
   ])('rejects %s', (_, value) => {
     expect(() => parseFocusDecisionInput(value)).toThrow(InvalidInputError)
+  })
+})
+
+describe('parseGoalInput', () => {
+  const goal = {
+    title: ' C1 English ',
+    difficulty: 'HARD',
+    why: ' Abroad ',
+    feeling: 'Free',
+    year: 2027,
+    funded: true,
+  }
+
+  it('parses a goal, trimming text and defaulting optional fields', () => {
+    expect(parseGoalInput(goal)).toEqual({ ...goal, title: 'C1 English', why: 'Abroad' })
+    expect(parseGoalInput({ title: 'x', difficulty: 'EASY', year: 2027 })).toEqual({
+      title: 'x',
+      difficulty: 'EASY',
+      why: '',
+      feeling: '',
+      year: 2027,
+      funded: false,
+    })
+  })
+
+  it.each([
+    ['not an object', null],
+    ['no title', { ...goal, title: ' ' }],
+    ['a bad difficulty', { ...goal, difficulty: 'MEDIUM' }],
+    ['a year that is not whole', { ...goal, year: 2027.5 }],
+    ['a year out of range', { ...goal, year: 1999 }],
+    ['a year that is text', { ...goal, year: '2027' }],
+    ['funded that is not a boolean', { ...goal, funded: 'yes' }],
+    ['a why that is too long', { ...goal, why: 'x'.repeat(1001) }],
+  ])('rejects %s', (_, value) => {
+    expect(() => parseGoalInput(value)).toThrow(InvalidInputError)
+  })
+
+  it('parses a goal link on a habit', () => {
+    expect(parseHabitInput({ ...validInput, goalId: 'g1' }).goalId).toBe('g1')
+    expect(parseHabitInput({ ...validInput, goalId: null })).not.toHaveProperty('goalId')
+  })
+})
+
+describe('parseGoalRuleInput', () => {
+  it('parses a rule with or without a quarter', () => {
+    expect(parseGoalRuleInput({ ifText: ' If tired ', thenText: 'then 5 cards', quarter: 2 })).toEqual({
+      ifText: 'If tired',
+      thenText: 'then 5 cards',
+      quarter: 2,
+    })
+    expect(parseGoalRuleInput({ ifText: 'a', thenText: 'b', quarter: null })).toEqual({
+      ifText: 'a',
+      thenText: 'b',
+    })
+  })
+
+  it.each([
+    ['not an object', 'rule'],
+    ['no if', { thenText: 'b' }],
+    ['no then', { ifText: 'a', thenText: ' ' }],
+    ['a bad quarter', { ifText: 'a', thenText: 'b', quarter: 0 }],
+  ])('rejects %s', (_, value) => {
+    expect(() => parseGoalRuleInput(value)).toThrow(InvalidInputError)
   })
 })

@@ -23,6 +23,18 @@ import {
   type YearMonthText,
 } from '../domain/focus'
 import {
+  GOAL_DIFFICULTIES,
+  isGoalDifficulty,
+  isQuarter,
+  MAX_GOAL_TEXT_LENGTH,
+  MAX_GOAL_TITLE_LENGTH,
+  MAX_GOAL_YEAR,
+  MAX_RULE_TEXT_LENGTH,
+  MIN_GOAL_YEAR,
+  type Goal,
+  type GoalRule,
+} from '../domain/goal'
+import {
   MAX_REVIEW_ANSWER_LENGTH,
   REVIEW_QUESTIONS,
   validateReview,
@@ -164,6 +176,8 @@ export function parseHabitInput(value: unknown): HabitInput {
   }
   const reward = optionalText(value['reward'], 'reward', MAX_REWARD_LENGTH)
   if (reward) input.reward = reward
+  if (value['goalId'] !== undefined && value['goalId'] !== null)
+    input.goalId = parseId(value['goalId'], 'goalId')
   return input
 }
 
@@ -310,4 +324,44 @@ export function parseFocusDecisionInput(value: unknown): FocusDecisionInput {
   if (input.decision === 'ADJUST' && !note) fail('Say what changes when you adjust the focus habit.')
   if (input.decision === 'REPLACE') input.newHabitId = parseId(value['newHabitId'], 'newHabitId')
   return input
+}
+
+/** Fields the user edits on a goal. */
+export type GoalInput = Omit<Goal, 'id'>
+
+export function parseGoalInput(value: unknown): GoalInput {
+  if (!isRecord(value)) fail('Goal must be an object.')
+  const title = optionalText(value['title'], 'title', MAX_GOAL_TITLE_LENGTH)
+  if (!title) fail('title is required.')
+  if (!isGoalDifficulty(value['difficulty']))
+    fail(`difficulty must be one of ${GOAL_DIFFICULTIES.join(', ')}.`)
+  const year = value['year']
+  if (typeof year !== 'number' || !Number.isInteger(year) || year < MIN_GOAL_YEAR || year > MAX_GOAL_YEAR) {
+    fail(`year must be a whole number from ${MIN_GOAL_YEAR} to ${MAX_GOAL_YEAR}.`)
+  }
+  return {
+    title,
+    difficulty: value['difficulty'],
+    why: optionalText(value['why'], 'why', MAX_GOAL_TEXT_LENGTH) ?? '',
+    feeling: optionalText(value['feeling'], 'feeling', MAX_GOAL_TEXT_LENGTH) ?? '',
+    year,
+    funded: value['funded'] === undefined ? false : parseBoolean(value['funded'], 'funded'),
+  }
+}
+
+/** Fields of a new if-then rule. */
+export type GoalRuleInput = Omit<GoalRule, 'id' | 'goalId'>
+
+export function parseGoalRuleInput(value: unknown): GoalRuleInput {
+  if (!isRecord(value)) fail('Rule must be an object.')
+  const ifText = optionalText(value['ifText'], 'ifText', MAX_RULE_TEXT_LENGTH)
+  const thenText = optionalText(value['thenText'], 'thenText', MAX_RULE_TEXT_LENGTH)
+  if (!ifText || !thenText) fail('A rule needs both "If…" and "then I will…".')
+  const rule: GoalRuleInput = { ifText, thenText }
+  const quarter = value['quarter']
+  if (quarter !== undefined && quarter !== null) {
+    if (!isQuarter(quarter)) fail('quarter must be 1, 2, 3 or 4.')
+    rule.quarter = quarter
+  }
+  return rule
 }

@@ -63,6 +63,8 @@ export interface Habit {
   minimumVersion?: string
   /** Optional "earn it" reward, e.g. "new running shoes after 30 days". */
   reward?: string
+  /** The yearly goal this habit serves, if any (a habit belongs to at most one goal). */
+  goalId?: string
 }
 
 /** Longest description a habit can have. */

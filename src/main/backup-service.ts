@@ -61,7 +61,12 @@ export class BackupService {
       token,
       fileName: basename(path),
       summary: summarizeBackup(backup),
-      current: { habits: current.habits.length, logs: current.logs.length, reviews: current.reviews.length },
+      current: {
+        habits: current.habits.length,
+        logs: current.logs.length,
+        reviews: current.reviews.length,
+        goals: current.goals.length,
+      },
     }
   }
 

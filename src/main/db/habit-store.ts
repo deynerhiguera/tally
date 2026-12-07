@@ -4,7 +4,9 @@ import type { HabitInput } from '@shared/api/habit-repository'
 import type { BackupExtras } from '@shared/api/backup'
 import { decideFocus, setFocus, toFocusState, type FocusData } from '@shared/api/focus-changes'
 import { InvalidInputError, type FocusDecisionInput } from '@shared/api/parse'
-import type { FocusState } from '@shared/api/habit-repository'
+import type { FocusState, GoalsState } from '@shared/api/habit-repository'
+import type { GoalInput, GoalRuleInput } from '@shared/api/parse'
+import { fundingProblem, type Goal, type GoalRule, type Quarter } from '@shared/domain/goal'
 import type { FocusDecision, FocusPeriod } from '@shared/domain/focus'
 import type { IsoDate, Weekday } from '@shared/domain/date'
 import { validateLogValue, type Area, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
@@ -22,6 +24,7 @@ interface HabitRow {
   area: Area | null
   minimum_version: string | null
   reward: string | null
+  goal_id: string | null
 }
 
 interface LogRow {
@@ -44,6 +47,7 @@ function toHabit(row: HabitRow): Habit {
   if (row.area !== null) habit.area = row.area
   if (row.minimum_version !== null) habit.minimumVersion = row.minimum_version
   if (row.reward !== null) habit.reward = row.reward
+  if (row.goal_id !== null) habit.goalId = row.goal_id
   return habit
 }
 
@@ -68,7 +72,7 @@ function toLog(row: LogRow): HabitLog {
 }
 
 const HABIT_COLUMNS =
-  'id, name, kind, target, start_date, archived_date, active_days, description, area, minimum_version, reward'
+  'id, name, kind, target, start_date, archived_date, active_days, description, area, minimum_version, reward, goal_id'
 
 const daysColumn = (days: Weekday[] | undefined) => (days ? JSON.stringify(days) : null)
 
@@ -95,6 +99,7 @@ export class HabitStore {
   }
 
   createHabit(input: HabitInput): Habit {
+    this.assertGoal(input.goalId)
     const id = randomUUID()
     const timestamp = this.now().toISOString()
     const { next } = this.db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM habits').get() as {
@@ -104,8 +109,8 @@ export class HabitStore {
       .prepare(
         `INSERT INTO habits
            (id, name, kind, target, start_date, active_days, description, area, minimum_version, reward,
-            position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            goal_id, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -118,6 +123,7 @@ export class HabitStore {
         input.area ?? null,
         input.minimumVersion ?? null,
         input.reward ?? null,
+        input.goalId ?? null,
         next,
         timestamp,
         timestamp,
@@ -127,6 +133,7 @@ export class HabitStore {
 
   updateHabit(id: string, input: HabitInput): Habit {
     const existing = this.getHabit(id)
+    this.assertGoal(input.goalId)
     if (existing.target.type !== input.target.type) {
       throw new InvalidInputError(
         "A habit's target type can't change. Archive it and create a new habit instead.",
@@ -135,7 +142,7 @@ export class HabitStore {
     this.db
       .prepare(
         `UPDATE habits SET name = ?, kind = ?, target = ?, start_date = ?, active_days = ?, description = ?,
-           area = ?, minimum_version = ?, reward = ?, updated_at = ?
+           area = ?, minimum_version = ?, reward = ?, goal_id = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -148,6 +155,7 @@ export class HabitStore {
         input.area ?? null,
         input.minimumVersion ?? null,
         input.reward ?? null,
+        input.goalId ?? null,
         this.now().toISOString(),
         id,
       )
@@ -238,6 +246,141 @@ export class HabitStore {
       .run(review.weekStart, review.committed, review.missedTwice, review.needsChange, timestamp, timestamp)
   }
 
+  /** Every goal (newest year first, then creation order) and every if-then rule. */
+  listGoals(): GoalsState {
+    const goals = (
+      this.db
+        .prepare(
+          'SELECT id, title, difficulty, why, feeling, year, funded FROM goals ORDER BY year DESC, position',
+        )
+        .all() as unknown as (Omit<Goal, 'funded'> & { funded: number })[]
+    ).map((row): Goal => ({ ...row, funded: row.funded === 1 }))
+    const rules = (
+      this.db
+        .prepare('SELECT id, goal_id, if_text, then_text, quarter FROM goal_rules ORDER BY position')
+        .all() as unknown as {
+        id: string
+        goal_id: string
+        if_text: string
+        then_text: string
+        quarter: Quarter | null
+      }[]
+    ).map((row): GoalRule => {
+      const rule: GoalRule = { id: row.id, goalId: row.goal_id, ifText: row.if_text, thenText: row.then_text }
+      if (row.quarter !== null) rule.quarter = row.quarter
+      return rule
+    })
+    return { goals, rules }
+  }
+
+  private getGoal(id: string): Goal {
+    const goal = this.listGoals().goals.find((g) => g.id === id)
+    if (!goal) throw new InvalidInputError(`Goal ${id} does not exist.`)
+    return goal
+  }
+
+  private assertGoal(goalId: string | undefined): void {
+    if (goalId !== undefined) this.getGoal(goalId)
+  }
+
+  private assertFunding(goal: Pick<Goal, 'id' | 'year' | 'funded'>): void {
+    const problem = fundingProblem(this.listGoals().goals, goal)
+    if (problem) throw new InvalidInputError(problem)
+  }
+
+  /** Creates a goal; a 6th funded goal in the same year is refused. */
+  createGoal(input: GoalInput): Goal {
+    const id = randomUUID()
+    this.assertFunding({ id, year: input.year, funded: input.funded })
+    this.insertGoal({ id, ...input })
+    return this.getGoal(id)
+  }
+
+  updateGoal(id: string, input: GoalInput): Goal {
+    this.getGoal(id)
+    this.assertFunding({ id, year: input.year, funded: input.funded })
+    this.db
+      .prepare(
+        `UPDATE goals SET title = ?, difficulty = ?, why = ?, feeling = ?, year = ?, funded = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        input.title,
+        input.difficulty,
+        input.why,
+        input.feeling,
+        input.year,
+        input.funded ? 1 : 0,
+        this.now().toISOString(),
+        id,
+      )
+    return this.getGoal(id)
+  }
+
+  /** Deletes a goal and its rules. Its habits are kept and unlinked. */
+  deleteGoal(id: string): void {
+    this.getGoal(id)
+    this.db.prepare('DELETE FROM goals WHERE id = ?').run(id)
+  }
+
+  addGoalRule(goalId: string, input: GoalRuleInput): GoalRule {
+    this.getGoal(goalId)
+    const rule: GoalRule = { id: randomUUID(), goalId, ...input }
+    this.insertRule(rule)
+    return rule
+  }
+
+  deleteGoalRule(ruleId: string): void {
+    const { changes } = this.db.prepare('DELETE FROM goal_rules WHERE id = ?').run(ruleId)
+    if (changes === 0) throw new InvalidInputError(`Rule ${ruleId} does not exist.`)
+  }
+
+  private insertGoal(goal: Goal): void {
+    const timestamp = this.now().toISOString()
+    const { next } = this.db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM goals').get() as {
+      next: number
+    }
+    this.db
+      .prepare(
+        `INSERT INTO goals (id, title, difficulty, why, feeling, year, funded, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        goal.id,
+        goal.title,
+        goal.difficulty,
+        goal.why,
+        goal.feeling,
+        goal.year,
+        goal.funded ? 1 : 0,
+        next,
+        timestamp,
+        timestamp,
+      )
+  }
+
+  private insertRule(rule: GoalRule): void {
+    const { next } = this.db
+      .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM goal_rules')
+      .get() as {
+      next: number
+    }
+    this.db
+      .prepare(
+        `INSERT INTO goal_rules (id, goal_id, if_text, then_text, quarter, position, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        rule.id,
+        rule.goalId,
+        rule.ifText,
+        rule.thenText,
+        rule.quarter ?? null,
+        next,
+        this.now().toISOString(),
+      )
+  }
+
   /** The current focus, every focus period and every decision, newest first. */
   getFocus(): FocusState {
     return toFocusState(this.focusData())
@@ -313,12 +456,15 @@ export class HabitStore {
   exportAll(): { habits: Habit[]; logs: HabitLog[] } & Required<BackupExtras> {
     const rows = this.db.prepare('SELECT habit_id, date, value FROM logs ORDER BY date, habit_id').all()
     const focus = this.getFocus()
+    const goals = this.listGoals()
     return {
       habits: this.listHabits(),
       logs: (rows as unknown as LogRow[]).map(toLog),
       reviews: this.listReviews(),
       focusPeriods: focus.periods,
       focusDecisions: focus.decisions,
+      goals: goals.goals,
+      goalRules: goals.rules,
     }
   }
 
@@ -326,19 +472,34 @@ export class HabitStore {
    * Replaces all data with a validated backup, in one transaction: if anything fails,
    * the previous data stays untouched. Habit ids and display order are kept.
    * A list left out of `extras` (a backup from before it existed) keeps what is saved: reviews
-   * as they are, focus periods whose habit is still there.
+   * as they are, focus periods whose habit is still there, goals with their rules and the
+   * goal links of habits that are still there.
    */
   replaceAll(habits: Habit[], logs: HabitLog[], extras: BackupExtras = {}): void {
     const timestamp = this.now().toISOString()
     const { reviews } = extras
     this.transaction(() => {
       const savedFocus = this.focusData()
+      const savedGoalLinks = new Map(
+        (
+          this.db.prepare('SELECT id, goal_id FROM habits WHERE goal_id IS NOT NULL').all() as {
+            id: string
+            goal_id: string
+          }[]
+        ).map((row) => [row.id, row.goal_id]),
+      )
+      // Goals first: habits point at them. Left out of an older backup, the saved goals stay.
+      if (extras.goals) {
+        this.db.exec('DELETE FROM goal_rules; DELETE FROM goals;')
+        for (const goal of extras.goals) this.insertGoal(goal)
+        for (const rule of extras.goalRules ?? []) this.insertRule(rule)
+      }
       this.db.exec('DELETE FROM logs; DELETE FROM habits;')
       const insertHabit = this.db.prepare(
         `INSERT INTO habits
            (id, name, kind, target, start_date, archived_date, active_days, description, area,
-            minimum_version, reward, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            minimum_version, reward, goal_id, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       habits.forEach((habit, position) =>
         insertHabit.run(
@@ -353,6 +514,7 @@ export class HabitStore {
           habit.area ?? null,
           habit.minimumVersion ?? null,
           habit.reward ?? null,
+          (extras.goals ? habit.goalId : savedGoalLinks.get(habit.id)) ?? null,
           position,
           timestamp,
           timestamp,

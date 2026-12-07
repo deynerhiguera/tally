@@ -1,8 +1,9 @@
 import type { IsoDate, Weekday } from '../domain/date'
 import type { Area, Habit, HabitKind, HabitLog, HabitTarget } from '../domain/habit'
 import type { FocusDecision, FocusPeriod } from '../domain/focus'
+import type { Goal, GoalRule } from '../domain/goal'
 import type { WeeklyReview } from '../domain/review'
-import type { FocusDecisionInput } from './parse'
+import type { FocusDecisionInput, GoalInput, GoalRuleInput } from './parse'
 
 /** Fields the user edits. The id and archive state are managed by the repository. */
 export interface HabitInput {
@@ -20,6 +21,8 @@ export interface HabitInput {
   minimumVersion?: string
   /** Optional "earn it" reward. */
   reward?: string
+  /** The goal this habit belongs to, if any. */
+  goalId?: string
 }
 
 /**
@@ -60,6 +63,17 @@ export interface HabitRepository {
     /** Saves the end-of-month decision; Replace also starts the new focus habit. */
     decide(input: FocusDecisionInput): Promise<void>
   }
+  goals: {
+    /** Every goal (newest year first, then in creation order) and every if-then rule. */
+    list(): Promise<GoalsState>
+    /** At most 5 funded goals per year: a 6th is refused with a clear message. */
+    create(input: GoalInput): Promise<Goal>
+    update(id: string, input: GoalInput): Promise<Goal>
+    /** Deletes the goal and its rules; its habits are unlinked (kept). */
+    delete(id: string): Promise<void>
+    addRule(goalId: string, input: GoalRuleInput): Promise<GoalRule>
+    deleteRule(ruleId: string): Promise<void>
+  }
   reviews: {
     /** Every saved weekly review, newest week first. */
     list(): Promise<WeeklyReview[]>
@@ -74,4 +88,10 @@ export interface FocusState {
   periods: FocusPeriod[]
   /** Newest month first. */
   decisions: FocusDecision[]
+}
+
+export interface GoalsState {
+  goals: Goal[]
+  /** In the order they were added. */
+  rules: GoalRule[]
 }

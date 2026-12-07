@@ -72,6 +72,33 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (focus_id, month)
   ) STRICT;
   `,
+  // 8: yearly goals with if-then rules; a habit can belong to one goal.
+  `
+  CREATE TABLE IF NOT EXISTS goals (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    difficulty TEXT NOT NULL CHECK (difficulty IN ('EASY', 'HARD', 'IMPOSSIBLE')),
+    why        TEXT NOT NULL,
+    feeling    TEXT NOT NULL,
+    year       INTEGER NOT NULL,
+    funded     INTEGER NOT NULL CHECK (funded IN (0, 1)),
+    position   INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS goal_rules (
+    id         TEXT PRIMARY KEY,
+    goal_id    TEXT NOT NULL REFERENCES goals (id) ON DELETE CASCADE,
+    if_text    TEXT NOT NULL,
+    then_text  TEXT NOT NULL,
+    quarter    INTEGER CHECK (quarter BETWEEN 1 AND 4),
+    position   INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+
+  ALTER TABLE habits ADD COLUMN goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL;
+  `,
 ]
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. Use ':memory:' in tests. */

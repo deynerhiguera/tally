@@ -17,6 +17,8 @@ describe('openDatabase', () => {
     expect(tables.map((row) => row['name'])).toEqual([
       'focus_decisions',
       'focus_periods',
+      'goal_rules',
+      'goals',
       'habits',
       'logs',
       'weekly_reviews',
@@ -171,5 +173,35 @@ describe('migration 7: reward and focus', () => {
     insert.run('f1', 'h1', '2026-11-01', '2026-11-10')
     insert.run('f2', 'h1', '2026-11-10', null)
     expect(() => insert.run('f3', 'h1', '2026-11-20', null)).toThrow(/UNIQUE/)
+  })
+})
+
+describe('migration 8: goals', () => {
+  it('adds goals, rules and a goal link on habits to a version 7 database, keeping data', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    migrate(db, MIGRATIONS.slice(0, 7))
+    db.prepare(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, reward)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', 'Book')`,
+    ).run()
+    db.prepare("INSERT INTO focus_periods VALUES ('f1', 'h1', '2026-11-27', NULL)").run()
+
+    migrate(db)
+    expect(db.prepare('SELECT name, reward, goal_id FROM habits').get()).toEqual({
+      name: 'Anki',
+      reward: 'Book',
+      goal_id: null,
+    })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM focus_periods').get()).toEqual({ n: 1 })
+
+    db.prepare(
+      `INSERT INTO goals VALUES ('g1', 'C1 English', 'HARD', 'Work abroad', 'Free', 2027, 1, 0, 'x', 'x')`,
+    ).run()
+    db.prepare("INSERT INTO goal_rules VALUES ('r1', 'g1', 'If tired', 'then 5 cards', 4, 0, 'x')").run()
+    db.prepare("UPDATE habits SET goal_id = 'g1'").run()
+    db.prepare("DELETE FROM goals WHERE id = 'g1'").run()
+    expect(db.prepare('SELECT goal_id FROM habits').get()).toEqual({ goal_id: null })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM goal_rules').get()).toEqual({ n: 0 })
   })
 })

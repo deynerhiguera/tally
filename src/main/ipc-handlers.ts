@@ -6,6 +6,8 @@ import {
   parseId,
   parseIdList,
   parseFocusDecisionInput,
+  parseGoalInput,
+  parseGoalRuleInput,
   parseWeeklyReview,
 } from '@shared/api/parse'
 import { parseBoolean, parsePreferencesChange } from '@shared/api/parse'
@@ -77,6 +79,13 @@ export function createIpcHandlers({
     [IpcChannel.focusSet]: (habitId, startDate) =>
       store().setFocus(parseId(habitId, 'habitId'), parseDate(startDate, 'startDate')),
     [IpcChannel.focusDecide]: (input) => store().decideFocus(parseFocusDecisionInput(input)),
+    [IpcChannel.goalsList]: () => store().listGoals(),
+    [IpcChannel.goalsCreate]: (input) => store().createGoal(parseGoalInput(input)),
+    [IpcChannel.goalsUpdate]: (id, input) => store().updateGoal(parseId(id), parseGoalInput(input)),
+    [IpcChannel.goalsDelete]: (id) => store().deleteGoal(parseId(id)),
+    [IpcChannel.goalsAddRule]: (goalId, input) =>
+      store().addGoalRule(parseId(goalId, 'goalId'), parseGoalRuleInput(input)),
+    [IpcChannel.goalsDeleteRule]: (ruleId) => store().deleteGoalRule(parseId(ruleId, 'ruleId')),
     [IpcChannel.reviewsList]: () => store().listReviews(),
     [IpcChannel.reviewsSave]: (review) => store().saveReview(parseWeeklyReview(review)),
   }

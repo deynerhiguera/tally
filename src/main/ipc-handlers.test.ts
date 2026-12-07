@@ -94,6 +94,28 @@ describe('IPC handlers', () => {
     expect(() => call(IpcChannel.focusDecide, { decision: 'KEEP' })).toThrow(InvalidInputError)
   })
 
+  it('creates, links and deletes goals and rules', () => {
+    const goal = call(IpcChannel.goalsCreate, {
+      title: 'C1 English',
+      difficulty: 'HARD',
+      year: 2027,
+      funded: true,
+    }) as { id: string }
+    call(IpcChannel.goalsUpdate, goal.id, { title: 'C1', difficulty: 'IMPOSSIBLE', year: 2027 })
+    const rule = call(IpcChannel.goalsAddRule, goal.id, { ifText: 'If tired', thenText: 'then 5 cards' }) as {
+      id: string
+    }
+    expect(call(IpcChannel.goalsList)).toMatchObject({
+      goals: [{ title: 'C1', difficulty: 'IMPOSSIBLE', funded: false }],
+      rules: [{ ifText: 'If tired' }],
+    })
+    call(IpcChannel.goalsDeleteRule, rule.id)
+    call(IpcChannel.goalsDelete, goal.id)
+    expect(call(IpcChannel.goalsList)).toEqual({ goals: [], rules: [] })
+    expect(() => call(IpcChannel.goalsCreate, { title: 'x' })).toThrow(InvalidInputError)
+    expect(() => call(IpcChannel.goalsAddRule, goal.id, { ifText: 'a' })).toThrow(InvalidInputError)
+  })
+
   it('saves and lists weekly reviews', () => {
     const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' }
     call(IpcChannel.reviewsSave, review)
@@ -141,7 +163,9 @@ describe('IPC handlers', () => {
 
   it('marks every write channel as data-changing', () => {
     const writes = Object.values(IpcChannel).filter((c) =>
-      /:(create|update|archive|unarchive|reorder|set|clear|decide|set-enabled|confirm-import)$/.test(c),
+      /:(create|update|archive|unarchive|reorder|set|clear|decide|delete|add-rule|delete-rule|set-enabled|confirm-import)$/.test(
+        c,
+      ),
     )
     const expected = writes.filter((c) => c !== IpcChannel.preferencesUpdate)
     expect([...DATA_CHANGING_CHANNELS].sort()).toEqual(expected.sort())
