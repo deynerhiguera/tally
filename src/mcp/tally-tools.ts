@@ -50,14 +50,7 @@ import {
   type GoalRule,
 } from '@shared/domain/goal'
 import { comebacks, missedTwiceRuns, missState, missUnit } from '@shared/domain/miss-twice'
-import {
-  bestStreak,
-  currentStreak,
-  effortBreakdown,
-  lastScoredDay,
-  streakUnit,
-  successRate,
-} from '@shared/domain/stats'
+import { bestStreak, currentStreak, effortBreakdown, streakUnit, successRate } from '@shared/domain/stats'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
 import type { HabitStore } from '../main/db/habit-store'
 import type { DataSourceName, WithStore } from './store-access'
@@ -458,7 +451,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_get_missed_twice',
       title: 'Never miss twice',
       description:
-        "Habits missed two or more times in a row (days; weeks for weekly goals and weekly limits, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on.",
+        "Habits missed two or more times in a row (days; weeks for weekly goals and weekly limits, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on. Archived habits are left out.",
       inputSchema: {
         from: dateArg.optional().describe('YYYY-MM-DD. Default: 29 days before `to`.'),
         to: dateArg.optional().describe('YYYY-MM-DD. Default: today.'),
@@ -475,7 +468,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             .listHabits()
             .filter(
               (habit) =>
-                habit.startDate <= to && !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
+                habit.archivedDate === undefined &&
+                habit.startDate <= to &&
+                !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
             )
           const results = scored.map((habit) => {
             const index = indexLogs(store.listLogsForHabit(habit.id))
@@ -483,7 +478,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               habit,
               runs: missedTwiceRuns(habit, index, from, to, current),
               comebacks: comebacks(habit, index, from, to, current),
-              state: lastScoredDay(habit, current) === current ? missState(habit, index, current) : 'ok',
+              state: missState(habit, index, current),
             }
           })
           return {

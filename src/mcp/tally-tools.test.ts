@@ -244,6 +244,17 @@ describe('never miss twice', () => {
     expect(result.comebacks).toContainEqual({ habit: 'Sweets', unit: 'week', count: 0 })
   })
 
+  it('leaves archived habits out', () => {
+    call('tally_archive_habit', { habit: 'Wake up', date: '2026-11-27' })
+    call('tally_archive_habit', { habit: 'Anki', date: '2026-11-26' })
+    const result = call('tally_get_missed_twice')
+    const names = (list: { habit: string }[]) => list.map((entry) => entry.habit)
+    expect(names(result.missedTwice)).not.toContain('Anki review')
+    expect(names(result.comebacks)).not.toContain('Anki review')
+    expect(names(result.needsAttentionToday)).not.toContain('Wake up')
+    expect(names(result.missedTwice)).toContain('Basketball')
+  })
+
   it('validates the range', () => {
     expect(call('tally_get_missed_twice', { from: '2026-11-27', to: '2026-11-01' }).error).toMatch(
       'from must be',
