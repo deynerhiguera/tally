@@ -230,6 +230,31 @@ describe('never miss twice', () => {
     expect(result.needsAttentionToday).not.toContainEqual(expect.objectContaining({ habit: 'Wake up' }))
   })
 
+  it('judges weekly limits per week', () => {
+    call('tally_log', { habit: 'Sweets', date: '2026-11-11', count: 3 })
+    call('tally_log', { habit: 'Sweets', date: '2026-11-17', count: 3 })
+    const result = call('tally_get_missed_twice')
+    expect(result.missedTwice).toContainEqual(
+      expect.objectContaining({
+        habit: 'Sweets',
+        unit: 'week',
+        runs: [{ start: '2026-11-09', end: '2026-11-22', misses: 2 }],
+      }),
+    )
+    expect(result.comebacks).toContainEqual({ habit: 'Sweets', unit: 'week', count: 0 })
+  })
+
+  it('leaves archived habits out', () => {
+    call('tally_archive_habit', { habit: 'Wake up', date: '2026-11-27' })
+    call('tally_archive_habit', { habit: 'Anki', date: '2026-11-26' })
+    const result = call('tally_get_missed_twice')
+    const names = (list: { habit: string }[]) => list.map((entry) => entry.habit)
+    expect(names(result.missedTwice)).not.toContain('Anki review')
+    expect(names(result.comebacks)).not.toContain('Anki review')
+    expect(names(result.needsAttentionToday)).not.toContain('Wake up')
+    expect(names(result.missedTwice)).toContain('Basketball')
+  })
+
   it('validates the range', () => {
     expect(call('tally_get_missed_twice', { from: '2026-11-27', to: '2026-11-01' }).error).toMatch(
       'from must be',
@@ -269,7 +294,7 @@ describe('weekly reviews', () => {
         habit: 'Anki review',
         unit: 'day',
         successes: 2,
-        missedTwice: true,
+        missedTwice: 'this-week',
         fullVsMinimum: { full: 2, minimum: 0 },
       }),
     )

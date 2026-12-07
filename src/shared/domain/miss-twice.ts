@@ -1,5 +1,5 @@
 import { addDays, eachDay, weekStartOf, weekdayOf, WEEKDAYS, type IsoDate } from './date'
-import { evaluateDay, isActiveOn, weekCountThrough, type LogIndex } from './evaluate'
+import { evaluateDay, isActiveOn, weekCountThrough, type DayStatus, type LogIndex } from './evaluate'
 import type { Habit } from './habit'
 import { lastScoredDay, scoredPeriods, streakUnit, type Period, type StreakUnit } from './stats'
 
@@ -11,7 +11,8 @@ import { lastScoredDay, scoredPeriods, streakUnit, type Period, type StreakUnit 
  * - `behind`: a weekly goal that is behind pace from Thursday on (see `isBehindThisWeek`).
  * - `ok`: anything else, including habits that only track a trend.
  *
- * Pending periods (today, an open week) and days off are skipped, like streaks do.
+ * Pending periods (today, an open week) and days off are skipped, like streaks do. Weekly
+ * limits are judged per week here (see `missUnit`), while their streaks still count days.
  */
 export type MissState = 'ok' | 'missed-once' | 'missed-twice' | 'behind'
 
@@ -23,6 +24,37 @@ const BEHIND_FROM_WEEKDAY = WEEKDAYS.indexOf('THU')
 
 /** Share of a weekly goal that should be done by the end of Wednesday. */
 const PACE_BY_THURSDAY = 3 / 7
+
+/**
+ * The period "never miss twice" judges a habit by: weeks for weekly goals and weekly limits,
+ * months for monthly goals, days for everything else.
+ */
+export function missUnit(habit: Habit): StreakUnit {
+  return habit.target.type === 'WEEKLY_LIMIT' ? 'week' : streakUnit(habit)
+}
+
+/**
+ * The habit's periods in `from`–`to` by `missUnit`. A weekly limit's week is a miss as soon as
+ * any of its days fails (the week went over), pending while today is still open, and a
+ * success once its days are all within the limit.
+ */
+function missPeriods(habit: Habit, logs: LogIndex, from: IsoDate, to: IsoDate, today: IsoDate): Period[] {
+  if (habit.target.type !== 'WEEKLY_LIMIT') return scoredPeriods(habit, logs, from, to, today)
+  const weeks = new Map<IsoDate, Period>()
+  for (const day of scoredPeriods(habit, logs, from, to, today)) {
+    const week = weeks.get(weekStartOf(day.start))
+    if (!week) weeks.set(weekStartOf(day.start), { ...day })
+    else weeks.set(weekStartOf(day.start), { ...week, end: day.end, status: worse(week.status, day.status) })
+  }
+  return [...weeks.values()]
+}
+
+/** The status of a weekly limit's week from two of its days: a miss wins, then still open, then a success. */
+function worse(a: DayStatus, b: DayStatus): DayStatus {
+  for (const status of ['fail', 'pending', 'success'] as const)
+    if (a === status || b === status) return status
+  return a
+}
 
 function decided(periods: readonly Period[]): Period[] {
   return periods.filter((period) => period.status === 'success' || period.status === 'fail')
@@ -51,7 +83,7 @@ export function missState(habit: Habit, logs: LogIndex, today: IsoDate): MissSta
   const end = lastScoredDay(habit, today)
   const from = addDays(end, -MISS_LOOKBACK_DAYS)
   const recent = decided(
-    scoredPeriods(habit, logs, from < habit.startDate ? habit.startDate : from, end, today),
+    missPeriods(habit, logs, from < habit.startDate ? habit.startDate : from, end, today),
   )
   const [last, beforeLast] = [recent.at(-1), recent.at(-2)]
   if (last?.status !== 'fail') return 'ok'
@@ -71,7 +103,7 @@ export interface MissedTwiceRun {
 
 function decidedSinceStart(habit: Habit, logs: LogIndex, today: IsoDate): Period[] {
   const end = lastScoredDay(habit, today)
-  return decided(scoredPeriods(habit, logs, habit.startDate, end, today))
+  return decided(missPeriods(habit, logs, habit.startDate, end, today))
 }
 
 /** Runs of two or more misses in a row that overlap `from`–`to`, oldest first. */
@@ -82,7 +114,7 @@ export function missedTwiceRuns(
   to: IsoDate,
   today: IsoDate,
 ): MissedTwiceRun[] {
-  const unit = streakUnit(habit)
+  const unit = missUnit(habit)
   const runs: MissedTwiceRun[] = []
   let run: Period[] = []
   const close = () => {
@@ -99,6 +131,26 @@ export function missedTwiceRuns(
   }
   close()
   return runs
+}
+
+/**
+ * The run of two or more misses that is still open at the end of `at`: the last decided
+ * periods up to then were all misses, with no success after them yet. Null when there is none.
+ * On today it matches `missState(...) === 'missed-twice'` (apart from weekly goals behind pace).
+ */
+export function openMissedTwiceRun(
+  habit: Habit,
+  logs: LogIndex,
+  at: IsoDate,
+  today: IsoDate,
+): MissedTwiceRun | null {
+  const periods = decidedSinceStart(habit, logs, today).filter((period) => period.end <= at)
+  const lastSuccess = periods.findLastIndex((period) => period.status === 'success')
+  const misses = periods.slice(lastSuccess + 1)
+  const first = misses[0]
+  const last = misses.at(-1)
+  if (!first || !last || misses.length < 2) return null
+  return { start: first.start, end: last.end, misses: misses.length, unit: missUnit(habit) }
 }
 
 /**

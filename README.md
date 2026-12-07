@@ -52,9 +52,9 @@ Each habit can also have an **area** (English, Career, Athlete, Brand, Universit
 
 Daily checks, weekly goals and monthly goals can have a **minimum version**, the smallest version that still counts ("5 cards", "15 minutes"). When you log, pick **Full** or **Minimum**. Both keep the streak, and the habit's page shows how many days were full and how many were minimum.
 
-**Never miss twice.** Missing once is an accident, missing twice starts a new habit. Today flags habits you missed last time ("Don't miss twice"), habits you missed twice in a row, and weekly goals that are behind from Thursday on (below 3/7 of the goal, or no longer reachable). Each habit's page counts its **comebacks**: the times you did it right after a single miss.
+**Never miss twice.** Missing once is an accident, missing twice starts a new habit. Today flags habits you missed last time ("Don't miss twice"), habits you missed twice in a row (weekly goals and weekly limits count weeks, monthly goals count months), and weekly goals that are behind from Thursday on (below 3/7 of the goal, or no longer reachable). Each habit's page counts its **comebacks**: the times you did it right after a single miss.
 
-**Weekly review.** The **Review** screen shows how each habit did that week and asks three questions: _What did I commit to? What did I miss twice? What needs to change?_ Reviews are saved per week, with a history of past ones.
+**Weekly review.** The **Review** screen shows how each habit did that week and asks three questions: _What did I commit to? What did I miss twice? What needs to change?_ A run of misses that started last week and isn't broken yet shows as **Still open from last week**, so the review matches Today. Reviews are saved per week, with a history of past ones.
 
 **Focus habit of the month.** Pick one habit to focus on, from a start date. Today shows it on top: the day you're on, a bar of the first 30 days, how many days are done toward 66, and the reward you'll earn (any habit can have one). At the end of each month Tally asks whether to **keep** it, **adjust** it (say what changes) or **replace** it, and keeps a history of those decisions.
 

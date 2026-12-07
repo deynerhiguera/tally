@@ -49,15 +49,8 @@ import {
   type Goal,
   type GoalRule,
 } from '@shared/domain/goal'
-import { comebacks, missedTwiceRuns, missState } from '@shared/domain/miss-twice'
-import {
-  bestStreak,
-  currentStreak,
-  effortBreakdown,
-  lastScoredDay,
-  streakUnit,
-  successRate,
-} from '@shared/domain/stats'
+import { comebacks, missedTwiceRuns, missState, missUnit } from '@shared/domain/miss-twice'
+import { bestStreak, currentStreak, effortBreakdown, streakUnit, successRate } from '@shared/domain/stats'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
 import type { HabitStore } from '../main/db/habit-store'
 import type { DataSourceName, WithStore } from './store-access'
@@ -458,7 +451,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_get_missed_twice',
       title: 'Never miss twice',
       description:
-        "Habits missed two or more times in a row (days; weeks for weekly goals, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on.",
+        "Habits missed two or more times in a row (days; weeks for weekly goals and weekly limits, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on. Archived habits are left out.",
       inputSchema: {
         from: dateArg.optional().describe('YYYY-MM-DD. Default: 29 days before `to`.'),
         to: dateArg.optional().describe('YYYY-MM-DD. Default: today.'),
@@ -475,7 +468,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             .listHabits()
             .filter(
               (habit) =>
-                habit.startDate <= to && !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
+                habit.archivedDate === undefined &&
+                habit.startDate <= to &&
+                !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
             )
           const results = scored.map((habit) => {
             const index = indexLogs(store.listLogsForHabit(habit.id))
@@ -483,7 +478,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               habit,
               runs: missedTwiceRuns(habit, index, from, to, current),
               comebacks: comebacks(habit, index, from, to, current),
-              state: lastScoredDay(habit, current) === current ? missState(habit, index, current) : 'ok',
+              state: missState(habit, index, current),
             }
           })
           return {
@@ -494,13 +489,13 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               .map(({ habit, runs, comebacks }) => ({
                 habit: habit.name,
                 id: habit.id,
-                unit: streakUnit(habit),
+                unit: missUnit(habit),
                 runs: runs.map(({ start, end, misses }) => ({ start, end, misses })),
                 comebacks,
               })),
             comebacks: results.map(({ habit, comebacks }) => ({
               habit: habit.name,
-              unit: streakUnit(habit),
+              unit: missUnit(habit),
               count: comebacks,
             })),
             needsAttentionToday: results
@@ -665,7 +660,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_get_reviews',
       title: 'Weekly reviews',
       description:
-        "Saved weekly reviews, newest first, each with that week's stats per habit (result, full vs minimum, missed twice, comebacks). Optionally only weeks from one date to another.",
+        "Saved weekly reviews, newest first, each with that week's stats per habit (result, full vs minimum, missed twice, comebacks). missedTwice is this-week (a run of misses touching the week), still-open (a run from before the week that nothing in it has broken yet, as Today shows it) or null. Optionally only weeks from one date to another.",
       inputSchema: {
         from: dateArg.optional().describe('Only weeks that end on or after this date.'),
         to: dateArg.optional().describe('Only weeks that start on or before this date.'),

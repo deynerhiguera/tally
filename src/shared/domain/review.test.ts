@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HabitLog } from './habit'
+import { missState, openMissedTwiceRun } from './miss-twice'
+import { indexLogs } from './evaluate'
 import { isEmptyReview, summarizeWeek, validateReview, type WeeklyReview } from './review'
 import { makeHabit } from './test-helpers'
 
@@ -60,7 +62,7 @@ describe('summarizeWeek', () => {
       successes: 2,
       scored: 4,
       efforts: { full: 1, minimum: 1 },
-      missedTwice: true,
+      missedTwice: 'this-week',
       comebacks: 1,
     })
     expect(weeks[0]).not.toHaveProperty('weekTotal')
@@ -69,13 +71,52 @@ describe('summarizeWeek', () => {
       successes: 0,
       scored: 0,
       weekTotal: 2,
-      missedTwice: false,
+      // Missed the three weeks before; this week is still open, so the run is too.
+      missedTwice: 'still-open',
     })
-    expect(weeks[2]).toMatchObject({ successes: 4, scored: 4, comebacks: 0 })
+    expect(weeks[2]).toMatchObject({ successes: 4, scored: 4, comebacks: 0, missedTwice: null })
     expect(weeks[2]).not.toHaveProperty('efforts')
   })
 
   it('is empty for a week in the future', () => {
     expect(summarizeWeek([anki], logs, '2026-11-30', TODAY)).toEqual([])
+  })
+})
+
+describe('missed twice runs still open from last week', () => {
+  // Monday Dec 7: Anki done Thursday Dec 3, missed Friday to Sunday.
+  const MONDAY = '2026-12-07'
+  const anki = makeHabit({ type: 'DAILY_CHECK' }, { id: 'anki', startDate: '2026-11-30' })
+  const done = (date: string): HabitLog => ({
+    habitId: 'anki',
+    date: date as HabitLog['date'],
+    value: { type: 'CHECK', done: true },
+  })
+  const logs = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'].map(done)
+
+  it('shows the run as still open, agreeing with Today', () => {
+    const [week] = summarizeWeek([anki], logs, MONDAY, MONDAY)
+    expect(week?.missedTwice).toBe('still-open')
+    expect(missState(anki, indexLogs(logs), MONDAY)).toBe('missed-twice')
+    expect(openMissedTwiceRun(anki, indexLogs(logs), MONDAY, MONDAY)).toEqual({
+      start: '2026-12-04',
+      end: '2026-12-06',
+      misses: 3,
+      unit: 'day',
+    })
+    // Last week's review shows the same run as a run of that week.
+    expect(summarizeWeek([anki], logs, '2026-11-30', MONDAY)[0]?.missedTwice).toBe('this-week')
+  })
+
+  it('clears it once the habit is done in the new week, and grows it on a new miss', () => {
+    const withMonday = [...logs, done(MONDAY)]
+    expect(summarizeWeek([anki], withMonday, MONDAY, MONDAY)[0]?.missedTwice).toBeNull()
+    expect(summarizeWeek([anki], logs, MONDAY, '2026-12-08')[0]?.missedTwice).toBe('this-week')
+  })
+
+  it('needs two misses in a row', () => {
+    const oneMiss = [...logs, done('2026-12-04'), done('2026-12-05')]
+    expect(summarizeWeek([anki], oneMiss, MONDAY, MONDAY)[0]?.missedTwice).toBeNull()
+    expect(openMissedTwiceRun(anki, indexLogs(oneMiss), MONDAY, MONDAY)).toBeNull()
   })
 })

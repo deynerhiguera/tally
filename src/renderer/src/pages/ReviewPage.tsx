@@ -36,6 +36,12 @@ function formatWeek(weekStart: IsoDate): string {
   return `${formatShortDate(weekStart)} – ${endText}`
 }
 
+const MISSED_TWICE_TEXT = {
+  'this-week': 'Yes',
+  'still-open': 'Still open from last week',
+  none: 'No',
+} as const
+
 function resultText(week: HabitWeek): string {
   const target = week.habit.target
   if (target.type === 'WEEKLY_GOAL') return `${week.weekTotal ?? 0} of ${target.min} this week`
@@ -85,7 +91,9 @@ export function ReviewPage() {
   const goTo = (week: IsoDate) => setParams(week === currentWeek ? {} : { week })
   const saved = reviews.find((review) => review.weekStart === weekStart)
   const weeks = habits ? summarizeWeek(habits, logs, weekStart, current) : []
-  const missedTwice = weeks.filter((week) => week.missedTwice).map((week) => week.habit.name)
+  const namesWhere = (state: HabitWeek['missedTwice']) =>
+    weeks.filter((week) => week.missedTwice === state).map((week) => week.habit.name)
+  const missedTwice = { thisWeek: namesWhere('this-week'), stillOpen: namesWhere('still-open') }
 
   return (
     <section>
@@ -175,7 +183,7 @@ function WeekStats({ weeks }: { weeks: HabitWeek[] }) {
                   </th>
                   <td>{resultText(week)}</td>
                   <td>{week.efforts ? `${week.efforts.full} / ${week.efforts.minimum}` : '–'}</td>
-                  <td>{week.missedTwice ? 'Yes' : 'No'}</td>
+                  <td>{MISSED_TWICE_TEXT[week.missedTwice ?? 'none']}</td>
                   <td>{week.comebacks}</td>
                 </tr>
               ))}
@@ -189,8 +197,8 @@ function WeekStats({ weeks }: { weeks: HabitWeek[] }) {
 
 interface ReviewFormProps {
   initial: WeeklyReview
-  /** Habits missed twice this week, offered as a hint for the second question. */
-  missedTwice: string[]
+  /** Habits missed twice this week, or still in a run of misses from last week: a hint for the second question. */
+  missedTwice: { thisWeek: string[]; stillOpen: string[] }
   onSave(review: WeeklyReview): Promise<void>
 }
 
@@ -215,10 +223,11 @@ function ReviewForm({ initial, missedTwice, onSave }: ReviewFormProps) {
     }
   }
 
-  const hint =
-    missedTwice.length > 0
-      ? `Missed twice this week: ${missedTwice.join(', ')}`
-      : 'Nothing was missed twice this week.'
+  const parts = [
+    missedTwice.thisWeek.length > 0 && `Missed twice this week: ${missedTwice.thisWeek.join(', ')}.`,
+    missedTwice.stillOpen.length > 0 && `Still open from last week: ${missedTwice.stillOpen.join(', ')}.`,
+  ].filter((part) => part !== false)
+  const hint = parts.length > 0 ? parts.join(' ') : 'Nothing was missed twice this week.'
 
   return (
     <form className="panel review-form" aria-label="Review" onSubmit={(event) => void submit(event)}>
