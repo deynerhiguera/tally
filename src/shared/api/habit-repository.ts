@@ -13,6 +13,8 @@ export interface HabitInput {
   description?: string
   /** Optional life area, used to group habits. */
   area?: Area
+  /** Optional smallest version that still counts, e.g. "10 minutes". Only for checks and goals. */
+  minimumVersion?: string
 }
 
 /**

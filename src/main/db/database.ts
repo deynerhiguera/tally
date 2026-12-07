@@ -36,6 +36,8 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE habits ADD COLUMN description TEXT;`,
   // 4: optional life area.
   `ALTER TABLE habits ADD COLUMN area TEXT;`,
+  // 5: optional minimum version ("10 minutes", "1 page"). Whether a log was Minimum lives in its JSON value.
+  `ALTER TABLE habits ADD COLUMN minimum_version TEXT;`,
 ]
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. Use ':memory:' in tests. */

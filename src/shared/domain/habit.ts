@@ -56,10 +56,29 @@ export interface Habit {
   description?: string
   /** Optional life area, used to group habits. */
   area?: Area
+  /**
+   * Optional smallest version that still counts, e.g. "10 minutes" or "1 page". Only for
+   * habits that can be logged as Minimum (see `supportsMinimum`).
+   */
+  minimumVersion?: string
 }
 
 /** Longest description a habit can have. */
 export const MAX_DESCRIPTION_LENGTH = 1000
+
+/** Longest minimum version a habit can have. */
+export const MAX_MINIMUM_VERSION_LENGTH = 80
+
+/** Target types that can have a minimum version and be logged as Minimum: the "do it" goals. */
+export const MINIMUM_TARGET_TYPES = [
+  'DAILY_CHECK',
+  'WEEKLY_GOAL',
+  'MONTHLY_GOAL',
+] as const satisfies readonly HabitTargetType[]
+
+export function supportsMinimum(type: HabitTargetType): boolean {
+  return (MINIMUM_TARGET_TYPES as readonly HabitTargetType[]).includes(type)
+}
 
 /** True when the habit applies on that weekday (its schedule allows it). */
 export function isScheduledOn(habit: Habit, date: IsoDate): boolean {
@@ -85,10 +104,19 @@ export function normalizeActiveDays(days: readonly Weekday[]): Weekday[] | undef
   return sorted.length === WEEKDAYS.length ? undefined : sorted
 }
 
-/** The value logged for one habit on one day. Its shape depends on the target type. */
-/** Every logged value can carry a short note, e.g. the gym session type or what triggered a slip. */
+/**
+ * How a "do it" habit was done. Full is the default and is not stored; Minimum means only the
+ * habit's minimum version was done. Both count as done for streaks and targets.
+ */
+export type Effort = 'FULL' | 'MINIMUM'
+
+/**
+ * Every logged value can carry a short note, e.g. the gym session type or what triggered a slip.
+ * Checks and counts of "do it" habits can also be marked as Minimum.
+ */
 interface WithNote {
   note?: string
+  effort?: 'MINIMUM'
 }
 
 export type LogValue =
@@ -104,6 +132,25 @@ export function withNote<T extends LogValue>(value: T, note: string | undefined)
   if (trimmed) copy.note = trimmed
   else delete copy.note
   return copy
+}
+
+/** A copy of `value` marked as Minimum, or as Full (the mark removed). */
+export function withEffort<T extends LogValue>(value: T, effort: Effort): T {
+  const copy = { ...value }
+  if (effort === 'MINIMUM') copy.effort = 'MINIMUM'
+  else delete copy.effort
+  return copy
+}
+
+/** How a logged value was done: Minimum when marked so, Full otherwise. */
+export function effortOf(value: LogValue): Effort {
+  return value.effort === 'MINIMUM' ? 'MINIMUM' : 'FULL'
+}
+
+/** True when the value records the habit as done: a checked check or a count above 0. */
+export function isDoneValue(value: LogValue): boolean {
+  if (value.type === 'CHECK') return value.done
+  return value.type === 'COUNT' && value.count > 0
 }
 
 export interface HabitLog {
@@ -167,6 +214,11 @@ export function validateTarget(target: HabitTarget): string[] {
 export function validateLogValue(target: HabitTarget, value: LogValue): string[] {
   if (value.type !== LOG_VALUE_TYPE[target.type]) {
     return [`A ${target.type} habit needs a ${LOG_VALUE_TYPE[target.type]} value, got ${value.type}.`]
+  }
+  if (value.effort !== undefined) {
+    if (!supportsMinimum(target.type))
+      return ['Only daily checks, weekly goals and monthly goals can be logged as Minimum.']
+    if (!isDoneValue(value)) return ['Only a done check or a count above 0 can be logged as Minimum.']
   }
   switch (value.type) {
     case 'CHECK':

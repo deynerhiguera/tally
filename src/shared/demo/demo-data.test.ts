@@ -42,6 +42,14 @@ describe('createDemoData', () => {
     expect(data.habits.some((habit) => habit.description?.includes('\n'))).toBe(true)
   })
 
+  it('shows minimum versions and some days done with the minimum', () => {
+    expect(data.habits.filter((habit) => habit.minimumVersion !== undefined)).toHaveLength(2)
+    expect(data.logs.some((log) => log.habitId === 'demo-anki' && log.value.effort === 'MINIMUM')).toBe(true)
+    expect(data.logs.some((log) => log.habitId === 'demo-basketball' && log.value.effort === 'MINIMUM')).toBe(
+      true,
+    )
+  })
+
   it('covers the last 90 days and never the future', () => {
     const dates = data.logs.map((log) => log.date).sort()
     expect(dates.at(-1)).toBe(TODAY)

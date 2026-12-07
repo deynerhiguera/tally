@@ -16,6 +16,52 @@ async function createdHabits(repository: ReturnType<typeof createMemoryRepositor
   return repository.habits.list()
 }
 
+describe('HabitFormPage: minimum version', () => {
+  it('saves a minimum version for checks and goals only', async () => {
+    const repository = createMemoryRepository()
+    renderApp('/habits/new', repository)
+    const user = await fillNewHabit('Read', 'Daily check')
+    await user.type(screen.getByLabelText('Minimum version (optional)'), '1 page')
+    await user.selectOptions(screen.getByLabelText('Target'), 'Daily limit')
+    expect(screen.queryByLabelText('Minimum version (optional)')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Target'), 'Weekly goal')
+    expect(screen.getByLabelText('Minimum version (optional)')).toHaveValue('1 page')
+    await user.click(screen.getByRole('button', { name: 'Create habit' }))
+
+    expect(await createdHabits(repository)).toMatchObject([{ name: 'Read', minimumVersion: '1 page' }])
+  })
+
+  it('drops the minimum version when the target cannot have one', async () => {
+    const repository = createMemoryRepository()
+    renderApp('/habits/new', repository)
+    const user = await fillNewHabit('Sugar', 'Daily check')
+    await user.type(screen.getByLabelText('Minimum version (optional)'), '1 page')
+    await user.selectOptions(screen.getByLabelText('Target'), 'Daily limit')
+    await user.click(screen.getByRole('button', { name: 'Create habit' }))
+
+    expect((await createdHabits(repository))[0]).not.toHaveProperty('minimumVersion')
+  })
+
+  it('edits and removes a minimum version', async () => {
+    const habit: Habit = {
+      id: 'read',
+      name: 'Read',
+      kind: 'BUILD',
+      target: { type: 'DAILY_CHECK' },
+      startDate: '2026-11-01',
+      minimumVersion: '1 page',
+    }
+    const repository = createMemoryRepository({ habits: [habit] })
+    renderApp('/habits/read/edit', repository)
+    const field = await screen.findByLabelText('Minimum version (optional)')
+    expect(field).toHaveValue('1 page')
+    await userEvent.clear(field)
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect((await createdHabits(repository))[0]).not.toHaveProperty('minimumVersion')
+  })
+})
+
 describe('HabitFormPage: create', () => {
   it('creates a daily check habit and returns to the list', async () => {
     const repository = createMemoryRepository()

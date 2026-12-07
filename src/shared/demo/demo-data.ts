@@ -45,9 +45,12 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
   })
 
   const habits: Habit[] = [
-    habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }),
+    { ...habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }), minimumVersion: '5 cards' },
     habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
-    habit('basketball', 'Basketball', 'BUILD', { type: 'WEEKLY_GOAL', min: 3 }),
+    {
+      ...habit('basketball', 'Basketball', 'BUILD', { type: 'WEEKLY_GOAL', min: 3 }),
+      minimumVersion: '15 min of shooting',
+    },
     habit('video', 'YouTube video', 'BUILD', { type: 'MONTHLY_GOAL', min: 1 }),
     {
       ...habit('wake', 'Wake up', 'BUILD', { type: 'TARGET_TIME', goal: '05:30' }),
@@ -106,16 +109,23 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
     // Today: only the morning habits are logged yet.
     const morningOnly = isToday
 
-    if (chance(0.65 + 0.3 * progress - (weekend ? 0.15 : 0))) log('anki', date, { type: 'CHECK', done: true })
+    // Some busy days only get the minimum version (picked by day, so the random sequence stays the same).
+    const minimumDay = index % 6 === 2
+    if (chance(0.65 + 0.3 * progress - (weekend ? 0.15 : 0))) {
+      log(
+        'anki',
+        date,
+        minimumDay ? { type: 'CHECK', done: true, effort: 'MINIMUM' } : { type: 'CHECK', done: true },
+      )
+    }
     if (!morningOnly && chance(0.45 + 0.35 * progress)) log('mobility', date, { type: 'CHECK', done: true })
     // About 3–4 sessions a week, more often later on; today's early court session is already logged.
     if (chance(isToday ? 1 : 0.4 + 0.15 * progress)) {
       const session = chance(0.5) ? courtNotes[Math.floor(random() * courtNotes.length)] : undefined
-      log(
-        'basketball',
-        date,
-        session ? { type: 'COUNT', count: 1, note: session } : { type: 'COUNT', count: 1 },
-      )
+      const value: LogValue = session
+        ? { type: 'COUNT', count: 1, note: session }
+        : { type: 'COUNT', count: 1 }
+      log('basketball', date, index % 7 === 3 ? { ...value, effort: 'MINIMUM' } : value)
     }
 
     // About one video a month, published mid-month.

@@ -110,5 +110,6 @@ function describeBase(value: LogValue): string {
 /** Longer description of a logged value, with its note, for tooltips, history and screen readers. */
 export function describeValue(value: LogValue | undefined): string {
   if (!value) return 'nothing logged'
-  return value.note ? `${describeBase(value)} (${value.note})` : describeBase(value)
+  const base = value.effort === 'MINIMUM' ? `${describeBase(value)}, minimum` : describeBase(value)
+  return value.note ? `${base} (${value.note})` : base
 }

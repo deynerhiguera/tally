@@ -9,10 +9,11 @@ import {
   weekCountThrough,
   type DayStatus,
 } from '@shared/domain/evaluate'
-import type { Habit, HabitLog, LogValue } from '@shared/domain/habit'
+import { supportsMinimum, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
 import { useApi } from '../api/useApi'
 import { StatusPill } from '../components/StatusPill'
 import { CheckControl } from '../components/log-controls/CheckControl'
+import { EffortToggle } from '../components/log-controls/EffortToggle'
 import { NoteField } from '../components/log-controls/NoteField'
 import { CounterControl } from '../components/log-controls/CounterControl'
 import { ScaleControl } from '../components/log-controls/ScaleControl'
@@ -55,6 +56,9 @@ function LogControl({
       return <ScaleControl {...props} />
   }
 }
+
+/** Habits that show the Full / Minimum switch. */
+const hasMinimum = (habit: Habit) => habit.minimumVersion !== undefined && supportsMinimum(habit.target.type)
 
 interface Row {
   habit: Habit
@@ -125,11 +129,19 @@ export function TodayPage() {
           {habit.name}
         </Link>
         <span className="muted">{describeTarget(habit.target)}</span>
+        {hasMinimum(habit) && <span className="muted minimum-version">Minimum: {habit.minimumVersion}</span>}
         {value?.note && habit.target.type !== 'DAILY_SCALE' && (
           <span className="row-note">“{value.note}”</span>
         )}
       </div>
       <div className="control-with-note">
+        {hasMinimum(habit) && (
+          <EffortToggle
+            habit={habit}
+            value={value}
+            onSet={(next) => void write(() => api.logs.set({ habitId: habit.id, date, value: next }))}
+          />
+        )}
         <LogControl
           habit={habit}
           date={date}

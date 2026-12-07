@@ -92,3 +92,24 @@ describe('migration 3: descriptions', () => {
     expect(columns).toContain('description')
   })
 })
+
+describe('migration 5: minimum version', () => {
+  it('adds an empty minimum_version column to a version 4 database, keeping habits and logs', () => {
+    const db = new DatabaseSync(':memory:')
+    migrate(db, MIGRATIONS.slice(0, 4))
+    db.prepare(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, area)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', 'ENGLISH')`,
+    ).run()
+    db.prepare(`INSERT INTO logs VALUES ('h1', '2026-11-27', '{"type":"CHECK","done":true}', 'x')`).run()
+
+    migrate(db)
+    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
+    expect(db.prepare('SELECT name, area, minimum_version FROM habits').get()).toEqual({
+      name: 'Anki',
+      area: 'ENGLISH',
+      minimum_version: null,
+    })
+    expect(db.prepare('SELECT value FROM logs').get()).toEqual({ value: '{"type":"CHECK","done":true}' })
+  })
+})

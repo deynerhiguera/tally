@@ -6,7 +6,9 @@ import { WEEKDAYS, type IsoDate, type Weekday } from '@shared/domain/date'
 import {
   AREAS,
   MAX_DESCRIPTION_LENGTH,
+  MAX_MINIMUM_VERSION_LENGTH,
   normalizeActiveDays,
+  supportsMinimum,
   type Area,
   type Habit,
   type HabitKind,
@@ -41,6 +43,7 @@ interface FormState {
   activeDays: Weekday[]
   description: string
   area: Area | ''
+  minimumVersion: string
   /** Target time: use a different goal on some days. */
   perDayGoals: boolean
   goalByDay: Partial<Record<Weekday, string>>
@@ -68,6 +71,7 @@ function emptyForm(): FormState {
     activeDays: [...WEEKDAYS],
     description: '',
     area: '',
+    minimumVersion: '',
     perDayGoals: false,
     goalByDay: {},
   }
@@ -92,6 +96,7 @@ function formFromHabit(habit: Habit): FormState {
   if (habit.activeDays) form.activeDays = [...habit.activeDays]
   form.description = habit.description ?? ''
   form.area = habit.area ?? ''
+  form.minimumVersion = habit.minimumVersion ?? ''
   if (target.type === 'DAILY_SCALE' && target.rule) {
     form.ruleOp = target.rule.op
     form.ruleValue = target.rule.value
@@ -185,6 +190,8 @@ export function HabitFormPage() {
         activeDays: form.activeDays,
         description: form.description,
         area: form.area === '' ? null : form.area,
+        // Only checks and goals have a minimum version.
+        minimumVersion: supportsMinimum(form.targetType) ? form.minimumVersion : null,
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -309,6 +316,25 @@ export function HabitFormPage() {
               </div>
             )}
           </>
+        )}
+
+        {supportsMinimum(form.targetType) && (
+          <div className="field">
+            <label className="field">
+              <span>Minimum version (optional)</span>
+              <input
+                value={form.minimumVersion}
+                onChange={(e) => update({ minimumVersion: e.target.value })}
+                maxLength={MAX_MINIMUM_VERSION_LENGTH}
+                placeholder="e.g. 10 minutes, 1 page"
+                aria-describedby="minimum-help"
+              />
+            </label>
+            <small id="minimum-help" className="muted">
+              The smallest version that still counts. When logging you can pick Full or Minimum; both keep the
+              streak.
+            </small>
+          </div>
         )}
 
         <fieldset className="field">

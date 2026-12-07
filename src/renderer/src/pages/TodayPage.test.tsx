@@ -176,4 +176,56 @@ describe('TodayPage', () => {
     renderApp('/')
     expect(await screen.findByText('No habits to log on this day.')).toBeInTheDocument()
   })
+
+  it('logs a habit as Minimum or Full when it has a minimum version', async () => {
+    const reading: Habit = {
+      ...base,
+      id: 'read',
+      name: 'Read',
+      target: { type: 'DAILY_CHECK' },
+      minimumVersion: '1 page',
+    }
+    const repository = createMemoryRepository({ habits: [reading] })
+    renderApp('/', repository)
+    expect(await screen.findByText('Minimum: 1 page')).toBeInTheDocument()
+    const effort = screen.getByRole('group', { name: 'Read effort' })
+
+    await userEvent.click(within(effort).getByRole('button', { name: 'Minimum' }))
+    expect(await within(row('Read')).findByText('Done')).toBeInTheDocument()
+    expect((await repository.logs.listForHabit('read'))[0]?.value).toEqual({
+      type: 'CHECK',
+      done: true,
+      effort: 'MINIMUM',
+    })
+
+    await userEvent.click(within(effort).getByRole('button', { name: 'Full' }))
+    expect(await within(effort).findByRole('button', { name: 'Full', pressed: true })).toBeInTheDocument()
+    expect((await repository.logs.listForHabit('read'))[0]?.value).toEqual({ type: 'CHECK', done: true })
+  })
+
+  it('keeps Minimum when a goal count changes, and needs a count first', async () => {
+    const gym: Habit = {
+      ...base,
+      id: 'gym',
+      name: 'Gym',
+      target: { type: 'WEEKLY_GOAL', min: 3 },
+      minimumVersion: '15 min',
+    }
+    const repository = createMemoryRepository({ habits: [gym, ...habits] })
+    renderApp('/', repository)
+    const effort = await screen.findByRole('group', { name: 'Gym effort' })
+    expect(within(effort).getByRole('button', { name: 'Minimum' })).toBeDisabled()
+    // Habits without a minimum version have no switch.
+    expect(screen.queryByRole('group', { name: 'Anki effort' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Gym' }))
+    await userEvent.click(await within(effort).findByRole('button', { name: 'Minimum' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Gym' }))
+    expect(await screen.findByLabelText('Gym count')).toHaveTextContent('2')
+    expect((await repository.logs.listForHabit('gym'))[0]?.value).toEqual({
+      type: 'COUNT',
+      count: 2,
+      effort: 'MINIMUM',
+    })
+  })
 })

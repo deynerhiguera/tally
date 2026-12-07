@@ -1,4 +1,4 @@
-import { withNote } from '@shared/domain/habit'
+import { effortOf, withEffort, withNote } from '@shared/domain/habit'
 import type { LogControlProps } from './types'
 
 interface CounterControlProps extends LogControlProps {
@@ -24,9 +24,13 @@ export function CounterControl({ habit, value, onSet, onClear, weekCount, monthC
       : weekCount !== undefined
         ? `${weekCount} of ${max} this week`
         : `of ${max} today`
-  // Changing the count keeps the note; going back to 0 removes the log (and its note).
+  // Changing the count keeps the note and the effort; going back to 0 removes the log (and its note).
   const setCount = (next: number) =>
-    next <= 0 ? onClear() : onSet(withNote({ type: 'COUNT', count: next }, value?.note))
+    next <= 0
+      ? onClear()
+      : onSet(
+          withEffort(withNote({ type: 'COUNT', count: next }, value?.note), value ? effortOf(value) : 'FULL'),
+        )
 
   return (
     <div className="counter">

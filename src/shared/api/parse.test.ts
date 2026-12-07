@@ -46,6 +46,17 @@ describe('parseHabitInput', () => {
     expect(parseHabitInput({ ...validInput, description: null })).not.toHaveProperty('description')
   })
 
+  it('accepts an optional trimmed minimum version on checks and goals, and drops an empty one', () => {
+    const check = { ...validInput, target: { type: 'DAILY_CHECK' } }
+    expect(parseHabitInput({ ...check, minimumVersion: ' 1 page ' }).minimumVersion).toBe('1 page')
+    expect(
+      parseHabitInput({ ...validInput, target: { type: 'WEEKLY_GOAL', min: 3 }, minimumVersion: '10 min' })
+        .minimumVersion,
+    ).toBe('10 min')
+    expect(parseHabitInput({ ...check, minimumVersion: '  ' })).not.toHaveProperty('minimumVersion')
+    expect(parseHabitInput({ ...check, minimumVersion: null })).not.toHaveProperty('minimumVersion')
+  })
+
   it('accepts an optional area', () => {
     expect(parseHabitInput({ ...validInput, area: 'SPIRIT' }).area).toBe('SPIRIT')
     expect(parseHabitInput({ ...validInput, area: null })).not.toHaveProperty('area')
@@ -94,6 +105,15 @@ describe('parseHabitInput', () => {
     ['an unknown area', { ...validInput, area: 'Health' }],
     ['a description that is too long', { ...validInput, description: 'x'.repeat(1001) }],
     ['a schedule that is not a list', { ...validInput, activeDays: 'MON' }],
+    [
+      'a minimum version that is not text',
+      { ...validInput, target: { type: 'DAILY_CHECK' }, minimumVersion: 1 },
+    ],
+    [
+      'a minimum version that is too long',
+      { ...validInput, target: { type: 'DAILY_CHECK' }, minimumVersion: 'x'.repeat(81) },
+    ],
+    ['a minimum version on a target time', { ...validInput, minimumVersion: '10 min' }],
     ['an unknown day', { ...validInput, activeDays: ['MON', 'Funday'] }],
     [
       'a per-day goal that is not an object',
@@ -137,8 +157,20 @@ describe('parseLogValue', () => {
     })
   })
 
+  it('keeps a Minimum effort and drops Full, the default', () => {
+    expect(parseLogValue({ type: 'CHECK', done: true, effort: 'MINIMUM', note: 'x' })).toEqual({
+      type: 'CHECK',
+      done: true,
+      note: 'x',
+      effort: 'MINIMUM',
+    })
+    expect(parseLogValue({ type: 'COUNT', count: 1, effort: 'FULL' })).toEqual({ type: 'COUNT', count: 1 })
+    expect(parseLogValue({ type: 'COUNT', count: 1, effort: null })).toEqual({ type: 'COUNT', count: 1 })
+  })
+
   it.each([
     'nope',
+    { type: 'CHECK', done: true, effort: 'HALF' },
     { type: 'CHECK', done: 'yes' },
     { type: 'COUNT', count: 1.5 },
     { type: 'COUNT', count: 1000 },

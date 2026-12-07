@@ -10,8 +10,16 @@ import {
   weekCountThrough,
   type DayStatus,
 } from '@shared/domain/evaluate'
-import { AREAS, goalOn, LOG_VALUE_TYPE, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
-import { bestStreak, currentStreak, streakUnit, successRate } from '@shared/domain/stats'
+import {
+  AREAS,
+  goalOn,
+  LOG_VALUE_TYPE,
+  supportsMinimum,
+  type Habit,
+  type HabitLog,
+  type LogValue,
+} from '@shared/domain/habit'
+import { bestStreak, currentStreak, effortBreakdown, streakUnit, successRate } from '@shared/domain/stats'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
 import type { HabitStore } from '../main/db/habit-store'
 import type { DataSourceName, WithStore } from './store-access'
@@ -75,6 +83,13 @@ const habitFields = {
     .nullable()
     .describe('Free text shown on the habit page. null removes it.'),
   area: z.enum(AREAS).nullable().describe('Life area used to group habits. null removes it.'),
+  minimumVersion: z
+    .string()
+    .max(80)
+    .nullable()
+    .describe(
+      'Smallest version that still counts, e.g. "10 minutes" or "1 page". Only daily checks, weekly goals and monthly goals. null removes it.',
+    ),
 }
 
 const STATUS_TEXT: Record<DayStatus, string> = {
@@ -144,6 +159,7 @@ function summarizeHabit(habit: Habit) {
     ...(habit.activeDays !== undefined && { activeDays: habit.activeDays }),
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.description !== undefined && { description: habit.description }),
+    ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
   }
 }
 
@@ -177,7 +193,13 @@ function logValueFor(habit: Habit, args: Record<string, unknown>): LogValue {
   if (given === undefined) {
     throw new InvalidInputError(`"${habit.name}" is ${describeTarget(habit)}: pass "${field}".`)
   }
-  return parseLogValue({ type, [field]: given, note: args['note'] })
+  const effort = args['effort'] === 'minimum' ? 'MINIMUM' : undefined
+  if (effort && !supportsMinimum(habit.target.type)) {
+    throw new InvalidInputError(
+      `"${habit.name}" is ${describeTarget(habit)}: only daily checks, weekly goals and monthly goals can be logged as minimum.`,
+    )
+  }
+  return parseLogValue({ type, [field]: given, note: args['note'], effort })
 }
 
 function habitInputFrom(habit: Habit): HabitInput {
@@ -189,6 +211,7 @@ function habitInputFrom(habit: Habit): HabitInput {
     ...(habit.activeDays !== undefined && { activeDays: habit.activeDays }),
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.area !== undefined && { area: habit.area }),
+    ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
   }
 }
 
@@ -238,6 +261,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
                 ...(habit.area !== undefined && { area: habit.area }),
                 kind: habit.kind,
                 targetText: describeTarget(habit),
+                ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
                 status: STATUS_TEXT[status],
                 ...(value !== undefined && { logged: value }),
                 ...(progress !== undefined && { progress }),
@@ -255,7 +279,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
     {
       name: 'tally_list_habits',
       title: 'List habits',
-      description: 'All habits in display order with their target, schedule, area and description.',
+      description:
+        'All habits in display order with their target, schedule, area, description and minimum version.',
       inputSchema: {
         includeArchived: z.boolean().optional().describe('Also list archived habits. Default false.'),
       },
@@ -303,6 +328,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             bestStreak: bestStreak(habit, index, current),
             last30Days: successRate(habit, index, addDays(end, -29), end, current),
             allTime: successRate(habit, index, habit.startDate, end, current),
+            ...(supportsMinimum(habit.target.type) && {
+              fullVsMinimumLast30Days: effortBreakdown(index, addDays(end, -29), end),
+            }),
             recentLogs: logs.filter((log) => log.date >= since).map(({ date, value }) => ({ date, value })),
           }
         }),
@@ -333,7 +361,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_log',
       title: 'Log a habit',
       description:
-        "Logs a habit for a day (today by default), replacing what was logged that day. Pass the field that matches the habit: done (daily check, default true), count (limits and goals: the day's total, not an increment), time (HH:mm, target time; before 04:00 belongs to the previous day), level (1–5, scale). A note is optional.",
+        "Logs a habit for a day (today by default), replacing what was logged that day. Pass the field that matches the habit: done (daily check, default true), count (limits and goals: the day's total, not an increment), time (HH:mm, target time; before 04:00 belongs to the previous day), level (1–5, scale). A note is optional. effort 'minimum' records that only the habit's minimum version was done (daily checks, weekly and monthly goals); it still counts as done. Default 'full'.",
       inputSchema: {
         habit: habitArg,
         date: dateArg.optional(),
@@ -342,6 +370,10 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         time: z.string().optional().describe('HH:mm'),
         level: z.number().int().min(1).max(5).optional(),
         note: z.string().max(500).optional(),
+        effort: z
+          .enum(['full', 'minimum'])
+          .optional()
+          .describe('full (default) or minimum: only the minimum version was done. Both count as done.'),
       },
       readOnly: false,
       run: (args) =>
@@ -397,6 +429,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         activeDays: habitFields.activeDays.optional(),
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
+        minimumVersion: habitFields.minimumVersion.optional(),
       },
       readOnly: false,
       run: (args) =>
@@ -421,15 +454,23 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         activeDays: habitFields.activeDays.optional(),
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
+        minimumVersion: habitFields.minimumVersion.optional(),
       },
       readOnly: false,
       run: (args) =>
         withStore((store, source) => {
           const habit = find(store, args['habit'])
           const changes = Object.fromEntries(
-            ['name', 'target', 'startDate', 'kind', 'activeDays', 'description', 'area'].flatMap((key) =>
-              args[key] === undefined ? [] : [[key, args[key]]],
-            ),
+            [
+              'name',
+              'target',
+              'startDate',
+              'kind',
+              'activeDays',
+              'description',
+              'area',
+              'minimumVersion',
+            ].flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])),
           )
           const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
           return { dataSource: source, updated: summarizeHabit(store.updateHabit(habit.id, input)) }

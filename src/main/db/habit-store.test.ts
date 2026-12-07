@@ -228,3 +228,39 @@ describe('areas', () => {
     expect(other.getHabit(habit.id).area).toBe('SPIRIT')
   })
 })
+
+describe('minimum version', () => {
+  it('stores, changes, removes and exports a minimum version and Minimum logs', () => {
+    const habit = store.createHabit({ ...anki, minimumVersion: '10 cards' })
+    expect(store.getHabit(habit.id).minimumVersion).toBe('10 cards')
+    expect(store.updateHabit(habit.id, { ...anki, minimumVersion: '5 cards' }).minimumVersion).toBe('5 cards')
+    expect(store.updateHabit(habit.id, anki)).not.toHaveProperty('minimumVersion')
+
+    store.updateHabit(habit.id, { ...anki, minimumVersion: '1 card' })
+    store.setLog({
+      habitId: habit.id,
+      date: '2026-11-20',
+      value: { type: 'CHECK', done: true, effort: 'MINIMUM' },
+    })
+    const exported = store.exportAll()
+    const other = new HabitStore(openDatabase(':memory:'))
+    other.replaceAll(exported.habits, exported.logs)
+    expect(other.getHabit(habit.id).minimumVersion).toBe('1 card')
+    expect(other.listLogsForHabit(habit.id)[0]?.value).toEqual({
+      type: 'CHECK',
+      done: true,
+      effort: 'MINIMUM',
+    })
+  })
+
+  it('refuses a Minimum log on a habit that cannot have one', () => {
+    const habit = store.createHabit(bread)
+    expect(() =>
+      store.setLog({
+        habitId: habit.id,
+        date: '2026-11-20',
+        value: { type: 'COUNT', count: 1, effort: 'MINIMUM' },
+      }),
+    ).toThrow(InvalidInputError)
+  })
+})

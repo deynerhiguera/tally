@@ -127,6 +127,27 @@ describe('areas in backups', () => {
   })
 })
 
+describe('minimum versions in backups', () => {
+  it('round-trips a minimum version and Minimum logs', () => {
+    const withMinimum = createBackup(
+      [{ ...(habits[0] as Habit), minimumVersion: '10 cards' }],
+      [{ habitId: 'a', date: '2026-11-03', value: { type: 'CHECK', done: true, effort: 'MINIMUM' } }],
+    )
+    expect(withMinimum.schemaVersion).toBe(6)
+    expect(roundTrip(withMinimum)).toEqual(withMinimum)
+  })
+
+  it('imports a version 5 file unchanged', () => {
+    const v5 = {
+      ...backup,
+      schemaVersion: 5,
+      habits: [{ ...(habits[0] as Habit), area: 'ENGLISH' }],
+      logs: [logs[0]],
+    }
+    expect(roundTrip(v5)).toEqual(v5)
+  })
+})
+
 describe('summarizeBackup', () => {
   it('counts habits and logs and finds the date range', () => {
     expect(summarizeBackup(backup)).toEqual({

@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { addDays, eachDay, type IsoDate } from '@shared/domain/date'
 import { evaluateDay, indexLogs } from '@shared/domain/evaluate'
-import type { Habit, HabitLog } from '@shared/domain/habit'
+import { supportsMinimum, type Habit, type HabitLog } from '@shared/domain/habit'
 import {
   averageMinutesFromGoal,
   bestStreak,
   currentStreak,
+  effortBreakdown,
   scaleTrend,
   streakUnit,
   successRate,
@@ -97,6 +98,9 @@ export function HabitDetailPage() {
   const recent30 = successRate(habit, index, last30, end, current)
   const allTime = successRate(habit, index, habit.startDate, end, current)
   const averageDelta = averageMinutesFromGoal(habit, index, last30, end)
+  const efforts = effortBreakdown(index, last30, end)
+  const showEfforts =
+    supportsMinimum(target.type) && (habit.minimumVersion !== undefined || efforts.minimum > 0)
 
   const trendFrom = addDays(end, -(range - 1))
   const trend = scaleTrend(index, trendFrom < habit.startDate ? habit.startDate : trendFrom, end)
@@ -130,6 +134,12 @@ export function HabitDetailPage() {
         </Link>
       </header>
 
+      {habit.minimumVersion && (
+        <p className="minimum-version">
+          <strong>Minimum version:</strong> {habit.minimumVersion}
+        </p>
+      )}
+
       {habit.description && (
         <section className="panel description" aria-label="Description">
           <p>{habit.description}</p>
@@ -161,6 +171,13 @@ export function HabitDetailPage() {
               detail={`${allTime.successes} of ${plural(allTime.scored, unit)}`}
             />
           </>
+        )}
+        {showEfforts && (
+          <Stat
+            label="Full vs minimum"
+            value={`${efforts.full} / ${efforts.minimum}`}
+            detail="days, last 30 days"
+          />
         )}
         {target.type === 'TARGET_TIME' && (
           <Stat

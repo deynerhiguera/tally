@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   AREAS,
+  effortOf,
+  isDoneValue,
+  supportsMinimum,
   goalOn,
   isArea,
   isScheduledOn,
@@ -9,6 +12,7 @@ import {
   validateActiveDays,
   validateLogValue,
   validateTarget,
+  withEffort,
   withNote,
   type Habit,
   type HabitTarget,
@@ -142,5 +146,49 @@ describe('areas', () => {
     expect(isArea('SPIRIT')).toBe(true)
     expect(isArea('Spirit')).toBe(false)
     expect(isArea(undefined)).toBe(false)
+  })
+})
+
+describe('minimum version', () => {
+  it('is only for daily checks, weekly goals and monthly goals', () => {
+    expect(supportsMinimum('DAILY_CHECK')).toBe(true)
+    expect(supportsMinimum('WEEKLY_GOAL')).toBe(true)
+    expect(supportsMinimum('MONTHLY_GOAL')).toBe(true)
+    expect(supportsMinimum('DAILY_LIMIT')).toBe(false)
+    expect(supportsMinimum('TARGET_TIME')).toBe(false)
+    expect(supportsMinimum('DAILY_SCALE')).toBe(false)
+  })
+
+  it('marks a value as minimum or full without changing the original', () => {
+    const value = { type: 'CHECK' as const, done: true, note: 'x' }
+    const minimum = withEffort(value, 'MINIMUM')
+    expect(minimum).toEqual({ type: 'CHECK', done: true, note: 'x', effort: 'MINIMUM' })
+    expect(value).toEqual({ type: 'CHECK', done: true, note: 'x' })
+    expect(withEffort(minimum, 'FULL')).toEqual(value)
+    expect(effortOf(minimum)).toBe('MINIMUM')
+    expect(effortOf(value)).toBe('FULL')
+  })
+
+  it('knows when a value means done', () => {
+    expect(isDoneValue({ type: 'CHECK', done: true })).toBe(true)
+    expect(isDoneValue({ type: 'CHECK', done: false })).toBe(false)
+    expect(isDoneValue({ type: 'COUNT', count: 1 })).toBe(true)
+    expect(isDoneValue({ type: 'COUNT', count: 0 })).toBe(false)
+    expect(isDoneValue({ type: 'TIME', time: '05:00' })).toBe(false)
+  })
+
+  it('accepts minimum logs only on done checks and counts of "do it" habits', () => {
+    expect(
+      validateLogValue({ type: 'DAILY_CHECK' }, { type: 'CHECK', done: true, effort: 'MINIMUM' }),
+    ).toEqual([])
+    expect(
+      validateLogValue({ type: 'WEEKLY_GOAL', min: 3 }, { type: 'COUNT', count: 1, effort: 'MINIMUM' }),
+    ).toEqual([])
+    expect(
+      validateLogValue({ type: 'DAILY_LIMIT', max: 2 }, { type: 'COUNT', count: 1, effort: 'MINIMUM' }),
+    ).toHaveLength(1)
+    expect(
+      validateLogValue({ type: 'DAILY_CHECK' }, { type: 'CHECK', done: false, effort: 'MINIMUM' }),
+    ).toHaveLength(1)
   })
 })

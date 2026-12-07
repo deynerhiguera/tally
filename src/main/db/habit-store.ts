@@ -15,6 +15,7 @@ interface HabitRow {
   active_days: string | null
   description: string | null
   area: Area | null
+  minimum_version: string | null
 }
 
 interface LogRow {
@@ -35,6 +36,7 @@ function toHabit(row: HabitRow): Habit {
   if (row.active_days !== null) habit.activeDays = JSON.parse(row.active_days) as Weekday[]
   if (row.description !== null) habit.description = row.description
   if (row.area !== null) habit.area = row.area
+  if (row.minimum_version !== null) habit.minimumVersion = row.minimum_version
   return habit
 }
 
@@ -42,7 +44,8 @@ function toLog(row: LogRow): HabitLog {
   return { habitId: row.habit_id, date: row.date, value: JSON.parse(row.value) as LogValue }
 }
 
-const HABIT_COLUMNS = 'id, name, kind, target, start_date, archived_date, active_days, description, area'
+const HABIT_COLUMNS =
+  'id, name, kind, target, start_date, archived_date, active_days, description, area, minimum_version'
 
 const daysColumn = (days: Weekday[] | undefined) => (days ? JSON.stringify(days) : null)
 
@@ -77,8 +80,9 @@ export class HabitStore {
     this.db
       .prepare(
         `INSERT INTO habits
-           (id, name, kind, target, start_date, active_days, description, area, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, name, kind, target, start_date, active_days, description, area, minimum_version, position,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -89,6 +93,7 @@ export class HabitStore {
         daysColumn(input.activeDays),
         input.description ?? null,
         input.area ?? null,
+        input.minimumVersion ?? null,
         next,
         timestamp,
         timestamp,
@@ -106,7 +111,7 @@ export class HabitStore {
     this.db
       .prepare(
         `UPDATE habits SET name = ?, kind = ?, target = ?, start_date = ?, active_days = ?, description = ?,
-           area = ?, updated_at = ?
+           area = ?, minimum_version = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -117,6 +122,7 @@ export class HabitStore {
         daysColumn(input.activeDays),
         input.description ?? null,
         input.area ?? null,
+        input.minimumVersion ?? null,
         this.now().toISOString(),
         id,
       )
@@ -195,9 +201,9 @@ export class HabitStore {
       this.db.exec('DELETE FROM logs; DELETE FROM habits;')
       const insertHabit = this.db.prepare(
         `INSERT INTO habits
-           (id, name, kind, target, start_date, archived_date, active_days, description, area, position,
-            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, name, kind, target, start_date, archived_date, active_days, description, area,
+            minimum_version, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       habits.forEach((habit, position) =>
         insertHabit.run(
@@ -210,6 +216,7 @@ export class HabitStore {
           daysColumn(habit.activeDays),
           habit.description ?? null,
           habit.area ?? null,
+          habit.minimumVersion ?? null,
           position,
           timestamp,
           timestamp,

@@ -1,6 +1,6 @@
 import { addDays, eachDay, monthEndOf, monthStartOf, weekStartOf, type IsoDate } from './date'
 import { evaluateDay, type DayStatus, type LogIndex } from './evaluate'
-import { goalOn, type Habit, type ScaleLevel } from './habit'
+import { effortOf, goalOn, isDoneValue, type Habit, type ScaleLevel } from './habit'
 import { minutesFromGoal } from './time'
 
 const COUNTS: ReadonlySet<DayStatus> = new Set(['success', 'fail'])
@@ -129,4 +129,22 @@ export function scaleTrend(logs: LogIndex, from: IsoDate, to: IsoDate): TrendPoi
     const value = logs.get(date)
     return { date, level: value?.type === 'SCALE' ? value.level : null }
   })
+}
+
+export interface EffortBreakdown {
+  /** Days done in full (the default). */
+  full: number
+  /** Days where only the minimum version was done. */
+  minimum: number
+}
+
+/** Days done from `from` to `to` (a checked check or a count above 0), split into full and minimum. */
+export function effortBreakdown(logs: LogIndex, from: IsoDate, to: IsoDate): EffortBreakdown {
+  const breakdown: EffortBreakdown = { full: 0, minimum: 0 }
+  for (const [date, value] of logs) {
+    if (date < from || date > to || !isDoneValue(value)) continue
+    if (effortOf(value) === 'MINIMUM') breakdown.minimum++
+    else breakdown.full++
+  }
+  return breakdown
 }

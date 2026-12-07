@@ -12,9 +12,10 @@ import { InvalidInputError, parseDate, parseHabitInput, parseHabitLog, parseId }
  * - 3: optional `activeDays` on habits and `goalByDay` on target-time targets (schedules).
  * - 4: optional `description` on habits.
  * - 5: optional `area` on habits.
+ * - 6: optional `minimumVersion` on habits and `effort: 'MINIMUM'` on check and count logs.
  * Each version only adds optional fields, so older files import unchanged.
  */
-export const BACKUP_SCHEMA_VERSION = 5
+export const BACKUP_SCHEMA_VERSION = 6
 
 /** A complete copy of the user's data. Habits are listed in display order. */
 export interface Backup {

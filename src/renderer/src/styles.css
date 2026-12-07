@@ -1131,3 +1131,23 @@ textarea {
   padding: 8px 10px 4px;
   text-align: left;
 }
+
+/* Minimum version */
+.minimum-version {
+  font-size: 12px;
+}
+
+p.minimum-version {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.effort-toggle button {
+  min-width: 64px;
+}
+
+/* A day done with the minimum version: same color as a success, lighter. */
+.cell.cell-minimum button,
+.swatch.cell-minimum {
+  opacity: 0.55;
+}

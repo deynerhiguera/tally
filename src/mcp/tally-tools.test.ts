@@ -189,6 +189,51 @@ describe('logging', () => {
   })
 })
 
+describe('minimum version', () => {
+  it('sets a minimum version and returns it from the habit tools', () => {
+    const updated = call('tally_update_habit', { habit: 'Anki', minimumVersion: '10 cards' })
+    expect(updated.updated.minimumVersion).toBe('10 cards')
+    expect(call('tally_list_habits').habits[0]).toMatchObject({
+      name: 'Anki review',
+      minimumVersion: '10 cards',
+    })
+    expect(call('tally_get_day').habits[0]).toMatchObject({ minimumVersion: '10 cards' })
+    const created = call('tally_create_habit', {
+      name: 'Read',
+      target: { type: 'DAILY_CHECK' },
+      minimumVersion: '1 page',
+    })
+    expect(created.created.minimumVersion).toBe('1 page')
+    expect(
+      call('tally_update_habit', { habit: 'Anki', minimumVersion: null }).updated.minimumVersion,
+    ).toBeUndefined()
+    expect(call('tally_update_habit', { habit: 'Sweets', minimumVersion: '1' }).error).toMatch(
+      'minimum version',
+    )
+  })
+
+  it('logs full or minimum, and splits them in the stats', () => {
+    expect(call('tally_log', { habit: 'Anki', effort: 'minimum' })).toMatchObject({
+      status: 'success',
+      logged: { type: 'CHECK', done: true, effort: 'MINIMUM' },
+    })
+    expect(call('tally_log', { habit: 'Basketball', count: 1, effort: 'full' }).logged).toEqual({
+      type: 'COUNT',
+      count: 1,
+    })
+    expect(call('tally_get_habit_stats', { habit: 'Anki' }).fullVsMinimumLast30Days).toEqual({
+      full: 2,
+      minimum: 1,
+    })
+    expect(call('tally_get_habit_stats', { habit: 'Sweets' })).not.toHaveProperty('fullVsMinimumLast30Days')
+  })
+
+  it('refuses minimum on habits that cannot have one, and on an undone check', () => {
+    expect(call('tally_log', { habit: 'Sweets', count: 1, effort: 'minimum' }).error).toMatch('minimum')
+    expect(call('tally_log', { habit: 'Anki', done: false, effort: 'minimum' }).error).toMatch('Minimum')
+  })
+})
+
 describe('managing habits', () => {
   it('creates a habit with a sensible kind and start date', () => {
     const limit = call('tally_create_habit', { name: 'TV', target: { type: 'DAILY_LIMIT', max: 1 } })

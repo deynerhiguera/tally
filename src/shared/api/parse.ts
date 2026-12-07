@@ -4,7 +4,9 @@ import {
   AREAS,
   isArea,
   MAX_DESCRIPTION_LENGTH,
+  MAX_MINIMUM_VERSION_LENGTH,
   normalizeActiveDays,
+  supportsMinimum,
   validateActiveDays,
   validateTarget,
   type HabitKind,
@@ -132,6 +134,20 @@ export function parseHabitInput(value: unknown): HabitInput {
     if (!isArea(area)) fail(`area must be one of ${AREAS.join(', ')}.`)
     input.area = area
   }
+  const minimumVersion = value['minimumVersion']
+  if (minimumVersion !== undefined && minimumVersion !== null) {
+    if (typeof minimumVersion !== 'string') fail('minimumVersion must be text.')
+    const trimmed = minimumVersion.trim()
+    if (trimmed.length > MAX_MINIMUM_VERSION_LENGTH) {
+      fail(`minimumVersion must be at most ${MAX_MINIMUM_VERSION_LENGTH} characters.`)
+    }
+    if (trimmed) {
+      if (!supportsMinimum(input.target.type)) {
+        fail('Only daily checks, weekly goals and monthly goals can have a minimum version.')
+      }
+      input.minimumVersion = trimmed
+    }
+  }
   return input
 }
 
@@ -147,6 +163,10 @@ function parseNote(value: unknown): string | undefined {
 export function parseLogValue(value: unknown): LogValue {
   if (!isRecord(value)) fail('value must be an object.')
   const note = parseNote(value['note'])
+  const effort = value['effort']
+  if (effort !== undefined && effort !== null && effort !== 'FULL' && effort !== 'MINIMUM') {
+    fail('effort must be FULL or MINIMUM.')
+  }
   const base = ((): LogValue => {
     switch (value['type']) {
       case 'CHECK':
@@ -175,7 +195,10 @@ export function parseLogValue(value: unknown): LogValue {
         fail('value.type is not a known log value type.')
     }
   })()
-  return note === undefined ? base : { ...base, note }
+  if (note !== undefined) base.note = note
+  // Full is the default and is not stored.
+  if (effort === 'MINIMUM') base.effort = 'MINIMUM'
+  return base
 }
 
 export function parseHabitLog(value: unknown): HabitLog {
