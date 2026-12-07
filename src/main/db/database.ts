@@ -49,6 +49,29 @@ export const MIGRATIONS: readonly string[] = [
     updated_at   TEXT NOT NULL
   ) STRICT;
   `,
+  // 7: "earn it" reward on habits, and the focus habit of the month with its monthly decisions.
+  `
+  ALTER TABLE habits ADD COLUMN reward TEXT;
+
+  CREATE TABLE IF NOT EXISTS focus_periods (
+    id         TEXT PRIMARY KEY,
+    habit_id   TEXT NOT NULL REFERENCES habits (id) ON DELETE CASCADE,
+    start_date TEXT NOT NULL,
+    end_date   TEXT
+  ) STRICT;
+
+  -- Only one focus habit at a time: at most one period without an end.
+  CREATE UNIQUE INDEX IF NOT EXISTS one_open_focus ON focus_periods ((end_date IS NULL)) WHERE end_date IS NULL;
+
+  CREATE TABLE IF NOT EXISTS focus_decisions (
+    focus_id   TEXT NOT NULL REFERENCES focus_periods (id) ON DELETE CASCADE,
+    month      TEXT NOT NULL,
+    decision   TEXT NOT NULL CHECK (decision IN ('KEEP', 'ADJUST', 'REPLACE')),
+    note       TEXT,
+    decided_on TEXT NOT NULL,
+    PRIMARY KEY (focus_id, month)
+  ) STRICT;
+  `,
 ]
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. Use ':memory:' in tests. */

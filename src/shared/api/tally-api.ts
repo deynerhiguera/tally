@@ -82,6 +82,9 @@ export const IpcChannel = {
   logsListForHabit: 'logs:list-for-habit',
   logsSet: 'logs:set',
   logsClear: 'logs:clear',
+  focusGet: 'focus:get',
+  focusSet: 'focus:set',
+  focusDecide: 'focus:decide',
   reviewsList: 'reviews:list',
   reviewsSave: 'reviews:save',
   preferencesGet: 'preferences:get',
@@ -111,6 +114,8 @@ export const DATA_CHANGING_CHANNELS: ReadonlySet<IpcChannelName> = new Set<IpcCh
   IpcChannel.habitsReorder,
   IpcChannel.logsSet,
   IpcChannel.logsClear,
+  IpcChannel.focusSet,
+  IpcChannel.focusDecide,
   IpcChannel.demoSetEnabled,
   IpcChannel.backupConfirmImport,
 ])

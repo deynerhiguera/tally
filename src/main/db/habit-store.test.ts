@@ -295,7 +295,82 @@ describe('weekly reviews', () => {
     expect(exported.reviews).toEqual([review])
     store.replaceAll([], [])
     expect(store.listReviews()).toEqual([review])
-    store.replaceAll([], [], [])
+    store.replaceAll([], [], { reviews: [] })
     expect(store.listReviews()).toEqual([])
+  })
+})
+
+describe('reward', () => {
+  it('stores, removes and exports a reward', () => {
+    const habit = store.createHabit({ ...anki, reward: 'New book' })
+    expect(store.getHabit(habit.id).reward).toBe('New book')
+    expect(store.updateHabit(habit.id, anki)).not.toHaveProperty('reward')
+    store.updateHabit(habit.id, { ...anki, reward: 'Concert' })
+    const other = new HabitStore(openDatabase(':memory:'))
+    other.replaceAll(store.exportAll().habits, [])
+    expect(other.getHabit(habit.id).reward).toBe('Concert')
+  })
+})
+
+describe('focus habit', () => {
+  it('sets, replaces and decides on the focus habit', () => {
+    const a = store.createHabit(anki)
+    const b = store.createHabit({ ...anki, name: 'Run' })
+    expect(store.getFocus()).toEqual({ current: null, periods: [], decisions: [] })
+
+    store.setFocus(a.id, '2026-11-03')
+    expect(store.getFocus().current).toMatchObject({ habitId: a.id, startDate: '2026-11-03' })
+    store.decideFocus({ month: '2026-11', decision: 'ADJUST', note: 'Mornings', date: '2026-11-30' })
+    store.decideFocus({ month: '2026-12', decision: 'REPLACE', newHabitId: b.id, date: '2026-12-31' })
+
+    const focus = store.getFocus()
+    expect(focus.current).toMatchObject({ habitId: b.id, startDate: '2026-12-31' })
+    expect(focus.periods[1]).toMatchObject({ habitId: a.id, endDate: '2026-12-31' })
+    expect(focus.decisions).toEqual([
+      expect.objectContaining({ month: '2026-12', decision: 'REPLACE' }),
+      {
+        focusId: focus.periods[1]?.id,
+        month: '2026-11',
+        decision: 'ADJUST',
+        note: 'Mornings',
+        decidedOn: '2026-11-30',
+      },
+    ])
+  })
+
+  it('rejects focus changes that break the rules, leaving the data as it was', () => {
+    const a = store.createHabit(anki)
+    expect(() => store.setFocus('ghost', '2026-11-03')).toThrow(InvalidInputError)
+    expect(() => store.decideFocus({ month: '2026-11', decision: 'KEEP', date: '2026-11-30' })).toThrow(
+      'no focus habit',
+    )
+    store.setFocus(a.id, '2026-11-03')
+    expect(() =>
+      store.decideFocus({ month: '2026-11', decision: 'REPLACE', newHabitId: 'ghost', date: '2026-11-30' }),
+    ).toThrow(InvalidInputError)
+    expect(store.getFocus().decisions).toEqual([])
+  })
+
+  it('exports focus data and restores it with a backup that has it', () => {
+    const a = store.createHabit(anki)
+    store.setFocus(a.id, '2026-11-03')
+    store.decideFocus({ month: '2026-11', decision: 'KEEP', date: '2026-11-30' })
+    const { habits, logs, ...extras } = store.exportAll()
+    const other = new HabitStore(openDatabase(':memory:'))
+    other.replaceAll(habits, logs, extras)
+    expect(other.getFocus()).toEqual(store.getFocus())
+  })
+
+  it('keeps saved focus data on an import without it, while its habit is still there', () => {
+    const a = store.createHabit(anki)
+    store.setFocus(a.id, '2026-11-03')
+    store.decideFocus({ month: '2026-11', decision: 'KEEP', date: '2026-11-30' })
+    const before = store.getFocus()
+
+    store.replaceAll(store.exportAll().habits, [])
+    expect(store.getFocus()).toEqual(before)
+
+    store.replaceAll([], [])
+    expect(store.getFocus()).toEqual({ current: null, periods: [], decisions: [] })
   })
 })

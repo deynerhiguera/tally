@@ -4,6 +4,7 @@ import {
   InvalidInputError,
   parseDate,
   parseHabitInput,
+  parseFocusDecisionInput,
   parseLogValue,
   parseWeeklyReview,
 } from '@shared/api/parse'
@@ -31,6 +32,13 @@ import {
   type HabitLog,
   type LogValue,
 } from '@shared/domain/habit'
+import {
+  FOCUS_DECISIONS,
+  FOCUS_FIRST_DAYS,
+  FOCUS_GOAL_DAYS,
+  focusProgress,
+  pendingFocusDecision,
+} from '@shared/domain/focus'
 import { comebacks, missedTwiceRuns, missState } from '@shared/domain/miss-twice'
 import {
   bestStreak,
@@ -110,6 +118,7 @@ const habitFields = {
     .describe(
       'Smallest version that still counts, e.g. "10 minutes" or "1 page". Only daily checks, weekly goals and monthly goals. null removes it.',
     ),
+  reward: z.string().max(200).nullable().describe('"Earn it" reward for the habit. null removes it.'),
 }
 
 const STATUS_TEXT: Record<DayStatus, string> = {
@@ -180,6 +189,7 @@ function summarizeHabit(habit: Habit) {
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
+    ...(habit.reward !== undefined && { reward: habit.reward }),
   }
 }
 
@@ -232,6 +242,7 @@ function habitInputFrom(habit: Habit): HabitInput {
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
+    ...(habit.reward !== undefined && { reward: habit.reward }),
   }
 }
 
@@ -523,6 +534,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
         minimumVersion: habitFields.minimumVersion.optional(),
+        reward: habitFields.reward.optional(),
       },
       readOnly: false,
       run: (args) =>
@@ -548,6 +560,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         description: habitFields.description.optional(),
         area: habitFields.area.optional(),
         minimumVersion: habitFields.minimumVersion.optional(),
+        reward: habitFields.reward.optional(),
       },
       readOnly: false,
       run: (args) =>
@@ -563,6 +576,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               'description',
               'area',
               'minimumVersion',
+              'reward',
             ].flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])),
           )
           const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
@@ -627,6 +641,115 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           const first = habits.map((habit) => habit.startDate).sort()[0]
           const logs = first === undefined ? [] : store.listLogsInRange(first, today())
           return { reviews: reviews.map((review) => withWeekStats(review, habits, logs, today())) }
+        }),
+    },
+    {
+      name: 'tally_get_focus',
+      title: 'Focus habit',
+      description:
+        'The focus habit of the month: its progress (day number, days done in the first 30, days done toward the 66-day goal; Minimum logs count as done), its reward, whether a Keep / Adjust / Replace decision is due, and the history of focus habits and decisions.',
+      inputSchema: {},
+      readOnly: true,
+      run: () =>
+        read((store) => {
+          const state = store.getFocus()
+          const current = today()
+          const habits = store.listHabits()
+          const name = (id: string | undefined) => habits.find((habit) => habit.id === id)?.name ?? null
+          const focusHabit = habits.find((habit) => habit.id === state.current?.habitId)
+          let focus = null
+          if (state.current && focusHabit) {
+            const index = indexLogs(store.listLogsForHabit(focusHabit.id))
+            const progress = focusProgress(focusHabit, index, state.current, current)
+            focus = {
+              habit: focusHabit.name,
+              startDate: state.current.startDate,
+              day: progress.day,
+              doneInFirst30Days: progress.doneFirstDays,
+              firstDays: FOCUS_FIRST_DAYS,
+              doneDays: progress.doneDays,
+              goalDays: FOCUS_GOAL_DAYS,
+              ...(focusHabit.reward !== undefined && { reward: focusHabit.reward }),
+            }
+          }
+          const periods = new Map(state.periods.map((period) => [period.id, period]))
+          return {
+            current: focus,
+            decisionDueFor: state.current
+              ? pendingFocusDecision(state.current, state.decisions, current)
+              : null,
+            history: state.periods.map((period) => ({
+              habit: name(period.habitId),
+              startDate: period.startDate,
+              ...(period.endDate !== undefined && { endedOn: period.endDate }),
+            })),
+            decisions: state.decisions.map(({ focusId, ...decision }) => ({
+              habit: name(periods.get(focusId)?.habitId),
+              ...decision,
+            })),
+          }
+        }),
+    },
+    {
+      name: 'tally_set_focus',
+      title: 'Set the focus habit',
+      description:
+        'Makes a habit the focus habit from a start date (today by default). Only one focus habit at a time: the current one ends that day. A start on or before the current focus start replaces it as a correction (its decisions are dropped).',
+      inputSchema: { habit: habitArg, startDate: dateArg.optional() },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const habit = find(store, args['habit'])
+          const startDate = dateOr(args['startDate'])
+          if (startDate > today()) throw new InvalidInputError('The focus can start today at the latest.')
+          store.setFocus(habit.id, startDate)
+          return { dataSource: source, focus: { habit: habit.name, startDate } }
+        }),
+    },
+    {
+      name: 'tally_decide_focus',
+      title: 'Decide on the focus habit',
+      description:
+        'Saves the end-of-month decision for the focus habit: keep it, adjust it (note required: what changes), or replace it (newHabit required; it becomes the focus from today). The month defaults to the one whose decision is due (see tally_get_focus).',
+      inputSchema: {
+        decision: z.enum(['keep', 'adjust', 'replace']),
+        note: z.string().max(500).optional(),
+        newHabit: habitArg.optional().describe('Replace only: the next focus habit.'),
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional()
+          .describe('YYYY-MM. Default: the month whose decision is due.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const current = today()
+          const state = store.getFocus()
+          const due = state.current ? pendingFocusDecision(state.current, state.decisions, current) : null
+          const month = args['month'] ?? due
+          if (month === null) {
+            throw new InvalidInputError('No focus decision is due. Pass month to decide on a month anyway.')
+          }
+          const decision = String(args['decision']).toUpperCase()
+          const input = parseFocusDecisionInput({
+            month,
+            decision: FOCUS_DECISIONS.find((d) => d === decision),
+            note: args['note'],
+            date: current,
+            ...(args['newHabit'] !== undefined && { newHabitId: find(store, args['newHabit']).id }),
+          })
+          store.decideFocus(input)
+          const next = store.getFocus().current
+          return {
+            dataSource: source,
+            decided: {
+              month: input.month,
+              decision: input.decision,
+              ...(input.note && { note: input.note }),
+            },
+            focusHabit: store.listHabits().find((habit) => habit.id === next?.habitId)?.name ?? null,
+          }
         }),
     },
     {

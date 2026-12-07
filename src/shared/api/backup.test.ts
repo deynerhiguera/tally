@@ -133,7 +133,7 @@ describe('minimum versions in backups', () => {
       [{ ...(habits[0] as Habit), minimumVersion: '10 cards' }],
       [{ habitId: 'a', date: '2026-11-03', value: { type: 'CHECK', done: true, effort: 'MINIMUM' } }],
     )
-    expect(withMinimum.schemaVersion).toBe(6)
+    expect(withMinimum.schemaVersion).toBe(BACKUP_SCHEMA_VERSION)
     expect(roundTrip(withMinimum)).toEqual(withMinimum)
   })
 
@@ -157,7 +157,7 @@ describe('weekly reviews in backups', () => {
   } as const
 
   it('round-trips reviews', () => {
-    const withReviews = createBackup(habits, logs, new Date('2026-11-27T10:00:00Z'), [review])
+    const withReviews = createBackup(habits, logs, new Date('2026-11-27T10:00:00Z'), { reviews: [review] })
     expect(roundTrip(withReviews)).toEqual(withReviews)
     expect(summarizeBackup(withReviews).reviews).toBe(1)
   })
@@ -175,6 +175,73 @@ describe('weekly reviews in backups', () => {
     ['the same week twice', { reviews: [review, review] }, 'Review 2 repeats a week'],
   ])('rejects %s', (_, change, message) => {
     expect(() => roundTrip({ ...backup, ...change })).toThrow(message)
+  })
+})
+
+describe('focus in backups', () => {
+  const focusPeriods = [
+    { id: 'f1', habitId: 'a', startDate: '2026-11-01', endDate: '2026-11-15' },
+    { id: 'f2', habitId: 'a', startDate: '2026-11-15' },
+  ] as const
+  const focusDecisions = [
+    { focusId: 'f2', month: '2026-11', decision: 'KEEP', note: 'ok', decidedOn: '2026-11-30' },
+  ] as const
+  const withFocus = () =>
+    createBackup([{ ...(habits[0] as Habit), reward: 'Book' }], [], new Date('2026-12-01T10:00:00Z'), {
+      focusPeriods: [...focusPeriods],
+      focusDecisions: [...focusDecisions],
+    })
+
+  it('round-trips rewards, focus periods and decisions', () => {
+    expect(roundTrip(withFocus())).toEqual(withFocus())
+  })
+
+  it('leaves focus out of files that have none, and accepts periods without decisions', () => {
+    const v6: Record<string, unknown> = { ...withFocus(), schemaVersion: 6 }
+    delete v6['focusPeriods']
+    delete v6['focusDecisions']
+    expect(roundTrip(v6)).not.toHaveProperty('focusPeriods')
+    const noDecisions: Record<string, unknown> = { ...withFocus() }
+    delete noDecisions['focusDecisions']
+    expect(roundTrip(noDecisions).focusDecisions).toEqual([])
+  })
+
+  it.each([
+    ['a focus list that is not a list', { focusPeriods: 'f' }, 'not a list'],
+    ['a period that is not an object', { focusPeriods: [1] }, 'Focus period 1 is not an object'],
+    [
+      'a period of a missing habit',
+      { focusPeriods: [{ ...focusPeriods[1], habitId: 'z' }] },
+      'not in the backup',
+    ],
+    [
+      'a period that ends before it starts',
+      { focusPeriods: [{ ...focusPeriods[0], endDate: '2026-10-01' }] },
+      'after startDate',
+    ],
+    ['the same period twice', { focusPeriods: [focusPeriods[1], focusPeriods[1]] }, 'same focus period'],
+    [
+      'two current focus habits',
+      { focusPeriods: [focusPeriods[1], { ...focusPeriods[1], id: 'f3' }] },
+      'more than one',
+    ],
+    ['a decision list that is not a list', { focusDecisions: 'd' }, 'decision list'],
+    ['a decision that is not an object', { focusDecisions: [null] }, 'not an object'],
+    [
+      'a decision of a missing period',
+      { focusDecisions: [{ ...focusDecisions[0], focusId: 'z' }] },
+      'focus period that is not',
+    ],
+    ['a bad month', { focusDecisions: [{ ...focusDecisions[0], month: 'Nov' }] }, 'YYYY-MM'],
+    ['a bad decision', { focusDecisions: [{ ...focusDecisions[0], decision: 'DROP' }] }, 'KEEP, ADJUST'],
+    [
+      'a note that is too long',
+      { focusDecisions: [{ ...focusDecisions[0], note: 'x'.repeat(501) }] },
+      'too long',
+    ],
+    ['the same month twice', { focusDecisions: [focusDecisions[0], focusDecisions[0]] }, 'repeats a month'],
+  ])('rejects %s', (_, change, message) => {
+    expect(() => roundTrip({ ...withFocus(), ...change })).toThrow(message)
   })
 })
 

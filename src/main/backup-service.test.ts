@@ -108,7 +108,13 @@ describe('BackupService', () => {
     const preview = await service.pickImport()
     const { safetyBackupPath } = service.confirmImport(preview?.token ?? '')
 
-    expect(store.exportAll()).toEqual({ habits: [], logs: [], reviews: [] })
+    expect(store.exportAll()).toEqual({
+      habits: [],
+      logs: [],
+      reviews: [],
+      focusPeriods: [],
+      focusDecisions: [],
+    })
     expect(readdirSync(join(dir, 'safety'))).toEqual(['before-import-2026-11-27T10-00-00-000Z.json'])
     expect(JSON.parse(readFileSync(safetyBackupPath, 'utf8')).habits[0].name).toBe('Anki')
   })

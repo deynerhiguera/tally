@@ -5,6 +5,7 @@ import {
   parseHabitLog,
   parseId,
   parseIdList,
+  parseFocusDecisionInput,
   parseWeeklyReview,
 } from '@shared/api/parse'
 import { parseBoolean, parsePreferencesChange } from '@shared/api/parse'
@@ -72,6 +73,10 @@ export function createIpcHandlers({
     },
     [IpcChannel.backupCancelImport]: () => backup.cancelImport(),
     [IpcChannel.logsClear]: (habitId, date) => store().clearLog(parseId(habitId, 'habitId'), parseDate(date)),
+    [IpcChannel.focusGet]: () => store().getFocus(),
+    [IpcChannel.focusSet]: (habitId, startDate) =>
+      store().setFocus(parseId(habitId, 'habitId'), parseDate(startDate, 'startDate')),
+    [IpcChannel.focusDecide]: (input) => store().decideFocus(parseFocusDecisionInput(input)),
     [IpcChannel.reviewsList]: () => store().listReviews(),
     [IpcChannel.reviewsSave]: (review) => store().saveReview(parseWeeklyReview(review)),
   }

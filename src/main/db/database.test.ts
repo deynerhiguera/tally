@@ -14,7 +14,13 @@ describe('openDatabase', () => {
     const db = openDatabase(':memory:')
     expect(schemaVersion(db)).toBe(MIGRATIONS.length)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
-    expect(tables.map((row) => row['name'])).toEqual(['habits', 'logs', 'weekly_reviews'])
+    expect(tables.map((row) => row['name'])).toEqual([
+      'focus_decisions',
+      'focus_periods',
+      'habits',
+      'logs',
+      'weekly_reviews',
+    ])
   })
 
   it('keeps data when the file is opened again (app restart or reinstall)', () => {
@@ -125,12 +131,45 @@ describe('migration 6: weekly reviews', () => {
     db.prepare(`INSERT INTO logs VALUES ('h1', '2026-11-27', '{"type":"CHECK","done":true}', 'x')`).run()
 
     migrate(db)
-    expect(schemaVersion(db)).toBe(6)
+    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
     expect(db.prepare('SELECT COUNT(*) AS n FROM weekly_reviews').get()).toEqual({ n: 0 })
     expect(db.prepare('SELECT name, minimum_version FROM habits').get()).toEqual({
       name: 'Anki',
       minimum_version: '5 cards',
     })
     expect(db.prepare('SELECT COUNT(*) AS n FROM logs').get()).toEqual({ n: 1 })
+  })
+})
+
+describe('migration 7: reward and focus', () => {
+  it('adds a reward column and the focus tables to a version 6 database, keeping data', () => {
+    const db = new DatabaseSync(':memory:')
+    migrate(db, MIGRATIONS.slice(0, 6))
+    db.prepare(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, minimum_version)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', '5 cards')`,
+    ).run()
+    db.prepare(`INSERT INTO weekly_reviews VALUES ('2026-11-23', 'Anki', '', '', 'x', 'x')`).run()
+
+    migrate(db)
+    expect(db.prepare('SELECT name, minimum_version, reward FROM habits').get()).toEqual({
+      name: 'Anki',
+      minimum_version: '5 cards',
+      reward: null,
+    })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM weekly_reviews').get()).toEqual({ n: 1 })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM focus_periods').get()).toEqual({ n: 0 })
+  })
+
+  it('allows only one open focus period', () => {
+    const db = openDatabase(':memory:')
+    db.prepare(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-01', 0, 'x', 'x')`,
+    ).run()
+    const insert = db.prepare('INSERT INTO focus_periods VALUES (?, ?, ?, ?)')
+    insert.run('f1', 'h1', '2026-11-01', '2026-11-10')
+    insert.run('f2', 'h1', '2026-11-10', null)
+    expect(() => insert.run('f3', 'h1', '2026-11-20', null)).toThrow(/UNIQUE/)
   })
 })

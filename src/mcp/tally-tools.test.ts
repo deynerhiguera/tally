@@ -334,6 +334,58 @@ describe('minimum version', () => {
   })
 })
 
+describe('focus habit', () => {
+  it('sets the focus habit and reports its progress and reward', () => {
+    call('tally_update_habit', { habit: 'Anki', reward: 'New headphones' })
+    expect(call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-25' })).toMatchObject({
+      focus: { habit: 'Anki review', startDate: '2026-11-25' },
+    })
+    expect(call('tally_get_focus')).toMatchObject({
+      current: {
+        habit: 'Anki review',
+        day: 3,
+        doneInFirst30Days: 2,
+        firstDays: 30,
+        doneDays: 2,
+        goalDays: 66,
+        reward: 'New headphones',
+      },
+      decisionDueFor: null,
+      history: [{ habit: 'Anki review', startDate: '2026-11-25' }],
+      decisions: [],
+    })
+    expect(call('tally_list_habits').habits[0].reward).toBe('New headphones')
+    expect(call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-28' }).error).toMatch(
+      'today at the latest',
+    )
+  })
+
+  it('decides on the focus habit, defaulting to the month that is due', () => {
+    call('tally_set_focus', { habit: 'Anki', startDate: '2026-11-01' })
+    expect(call('tally_decide_focus', { decision: 'keep' }).error).toMatch('No focus decision is due')
+    expect(call('tally_decide_focus', { decision: 'adjust', month: '2026-11' }).error).toMatch(
+      'Say what changes',
+    )
+    expect(
+      call('tally_decide_focus', { decision: 'adjust', month: '2026-11', note: 'Mornings' }),
+    ).toMatchObject({
+      decided: { month: '2026-11', decision: 'ADJUST', note: 'Mornings' },
+      focusHabit: 'Anki review',
+    })
+    expect(
+      call('tally_decide_focus', { decision: 'replace', month: '2026-11', newHabit: 'Basketball' }),
+    ).toMatchObject({ decided: { decision: 'REPLACE' }, focusHabit: 'Basketball' })
+    const focus = call('tally_get_focus')
+    expect(focus.history).toEqual([
+      { habit: 'Basketball', startDate: '2026-11-27' },
+      { habit: 'Anki review', startDate: '2026-11-01', endedOn: '2026-11-27' },
+    ])
+    expect(focus.decisions).toEqual([
+      { habit: 'Anki review', month: '2026-11', decision: 'REPLACE', decidedOn: '2026-11-27' },
+    ])
+  })
+})
+
 describe('managing habits', () => {
   it('creates a habit with a sensible kind and start date', () => {
     const limit = call('tally_create_habit', { name: 'TV', target: { type: 'DAILY_LIMIT', max: 1 } })

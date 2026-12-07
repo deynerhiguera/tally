@@ -8,6 +8,7 @@ import {
   parseHabitLog,
   parseIdList,
   parseLogValue,
+  parseFocusDecisionInput,
   parseWeeklyReview,
 } from './parse'
 
@@ -255,5 +256,39 @@ describe('parseWeeklyReview', () => {
     ['an answer that is too long', { weekStart: '2026-11-23', needsChange: 'x'.repeat(2001) }],
   ])('rejects %s', (_, value) => {
     expect(() => parseWeeklyReview(value)).toThrow(InvalidInputError)
+  })
+})
+
+describe('reward', () => {
+  it('accepts a trimmed reward and drops an empty one', () => {
+    expect(parseHabitInput({ ...validInput, reward: ' New shoes ' }).reward).toBe('New shoes')
+    expect(parseHabitInput({ ...validInput, reward: ' ' })).not.toHaveProperty('reward')
+    expect(() => parseHabitInput({ ...validInput, reward: 5 })).toThrow('reward must be text')
+    expect(() => parseHabitInput({ ...validInput, reward: 'x'.repeat(201) })).toThrow('at most 200')
+  })
+})
+
+describe('parseFocusDecisionInput', () => {
+  const keep = { month: '2026-11', decision: 'KEEP', date: '2026-11-30' }
+
+  it('parses each decision', () => {
+    expect(parseFocusDecisionInput({ ...keep, note: ' fine ' })).toEqual({ ...keep, note: 'fine' })
+    expect(parseFocusDecisionInput({ ...keep, decision: 'ADJUST', note: 'Mornings' })).toMatchObject({
+      decision: 'ADJUST',
+    })
+    expect(parseFocusDecisionInput({ ...keep, decision: 'REPLACE', newHabitId: 'h2' })).toMatchObject({
+      newHabitId: 'h2',
+    })
+  })
+
+  it.each([
+    ['not an object', 'keep'],
+    ['a bad month', { ...keep, month: '2026-13' }],
+    ['an unknown decision', { ...keep, decision: 'DROP' }],
+    ['an adjust without a note', { ...keep, decision: 'ADJUST' }],
+    ['a replace without a habit', { ...keep, decision: 'REPLACE' }],
+    ['a bad date', { ...keep, date: 'today' }],
+  ])('rejects %s', (_, value) => {
+    expect(() => parseFocusDecisionInput(value)).toThrow(InvalidInputError)
   })
 })

@@ -5,6 +5,7 @@ import {
   isArea,
   MAX_DESCRIPTION_LENGTH,
   MAX_MINIMUM_VERSION_LENGTH,
+  MAX_REWARD_LENGTH,
   normalizeActiveDays,
   supportsMinimum,
   validateActiveDays,
@@ -14,6 +15,13 @@ import {
   type HabitTarget,
   type LogValue,
 } from '../domain/habit'
+import {
+  isFocusDecision,
+  isYearMonthText,
+  MAX_FOCUS_NOTE_LENGTH,
+  type FocusDecisionKind,
+  type YearMonthText,
+} from '../domain/focus'
 import {
   MAX_REVIEW_ANSWER_LENGTH,
   REVIEW_QUESTIONS,
@@ -154,7 +162,18 @@ export function parseHabitInput(value: unknown): HabitInput {
       input.minimumVersion = trimmed
     }
   }
+  const reward = optionalText(value['reward'], 'reward', MAX_REWARD_LENGTH)
+  if (reward) input.reward = reward
   return input
+}
+
+/** Optional text: trimmed, undefined when missing or blank. */
+function optionalText(value: unknown, field: string, max: number): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') fail(`${field} must be text.`)
+  const trimmed = value.trim()
+  if (trimmed.length > max) fail(`${field} must be at most ${max} characters.`)
+  return trimmed || undefined
 }
 
 function parseNote(value: unknown): string | undefined {
@@ -263,4 +282,32 @@ export function parseWeeklyReview(value: unknown): WeeklyReview {
   const problems = validateReview(review)
   if (problems.length > 0) fail(problems.join(' '))
   return review
+}
+
+/** The end-of-month decision about the focus habit, from the UI or MCP. */
+export interface FocusDecisionInput {
+  month: YearMonthText
+  decision: FocusDecisionKind
+  /** What changes. Required for Adjust. */
+  note?: string
+  /** Replace: the habit that becomes the new focus. */
+  newHabitId?: string
+  /** The day the decision is made (today); a Replace starts the new focus on it. */
+  date: IsoDate
+}
+
+export function parseFocusDecisionInput(value: unknown): FocusDecisionInput {
+  if (!isRecord(value)) fail('Decision must be an object.')
+  if (!isYearMonthText(value['month'])) fail('month must be YYYY-MM.')
+  if (!isFocusDecision(value['decision'])) fail('decision must be KEEP, ADJUST or REPLACE.')
+  const input: FocusDecisionInput = {
+    month: value['month'],
+    decision: value['decision'],
+    date: parseDate(value['date']),
+  }
+  const note = optionalText(value['note'], 'note', MAX_FOCUS_NOTE_LENGTH)
+  if (note) input.note = note
+  if (input.decision === 'ADJUST' && !note) fail('Say what changes when you adjust the focus habit.')
+  if (input.decision === 'REPLACE') input.newHabitId = parseId(value['newHabitId'], 'newHabitId')
+  return input
 }

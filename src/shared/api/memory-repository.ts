@@ -1,19 +1,40 @@
 import type { IsoDate } from '../domain/date'
 import { validateLogValue, type Habit, type HabitLog } from '../domain/habit'
 import { isEmptyReview, type WeeklyReview } from '../domain/review'
+import type { FocusDecision, FocusPeriod } from '../domain/focus'
+import { decideFocus, setFocus, toFocusState, type FocusData } from './focus-changes'
 import type { HabitInput, HabitRepository } from './habit-repository'
-import { InvalidInputError, parseHabitInput, parseHabitLog, parseWeeklyReview } from './parse'
+import {
+  InvalidInputError,
+  parseDate,
+  parseFocusDecisionInput,
+  parseHabitInput,
+  parseHabitLog,
+  parseId,
+  parseWeeklyReview,
+} from './parse'
 
 /**
  * In-memory `HabitRepository` with the same rules as the SQLite store.
  * Used by UI tests today; a browser build could use it as a starting point.
  */
 export function createMemoryRepository(
-  seed: { habits?: Habit[]; logs?: HabitLog[]; reviews?: WeeklyReview[] } = {},
+  seed: {
+    habits?: Habit[]
+    logs?: HabitLog[]
+    reviews?: WeeklyReview[]
+    focusPeriods?: FocusPeriod[]
+    focusDecisions?: FocusDecision[]
+  } = {},
 ): HabitRepository {
   let habits: Habit[] = structuredClone(seed.habits ?? [])
   let logs: HabitLog[] = structuredClone(seed.logs ?? [])
   let reviews: WeeklyReview[] = structuredClone(seed.reviews ?? [])
+  let focus: FocusData = structuredClone({
+    periods: seed.focusPeriods ?? [],
+    decisions: seed.focusDecisions ?? [],
+  })
+  let nextFocusId = focus.periods.length + 1
   let nextId = habits.length + 1
 
   const copy = <T>(value: T): Promise<T> => Promise.resolve(structuredClone(value))
@@ -76,6 +97,15 @@ export function createMemoryRepository(
       },
       async clear(habitId, date) {
         logs = logs.filter((log) => !(log.habitId === habitId && log.date === date))
+      },
+    },
+    focus: {
+      get: () => copy(toFocusState(focus)),
+      async set(habitId, startDate) {
+        focus = setFocus(focus, habits, parseId(habitId), parseDate(startDate), `focus-${nextFocusId++}`)
+      },
+      async decide(input) {
+        focus = decideFocus(focus, habits, parseFocusDecisionInput(input), `focus-${nextFocusId++}`)
       },
     },
     reviews: {

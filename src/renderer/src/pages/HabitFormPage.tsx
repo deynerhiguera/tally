@@ -7,6 +7,7 @@ import {
   AREAS,
   MAX_DESCRIPTION_LENGTH,
   MAX_MINIMUM_VERSION_LENGTH,
+  MAX_REWARD_LENGTH,
   normalizeActiveDays,
   supportsMinimum,
   type Area,
@@ -44,6 +45,7 @@ interface FormState {
   description: string
   area: Area | ''
   minimumVersion: string
+  reward: string
   /** Target time: use a different goal on some days. */
   perDayGoals: boolean
   goalByDay: Partial<Record<Weekday, string>>
@@ -72,6 +74,7 @@ function emptyForm(): FormState {
     description: '',
     area: '',
     minimumVersion: '',
+    reward: '',
     perDayGoals: false,
     goalByDay: {},
   }
@@ -97,6 +100,7 @@ function formFromHabit(habit: Habit): FormState {
   form.description = habit.description ?? ''
   form.area = habit.area ?? ''
   form.minimumVersion = habit.minimumVersion ?? ''
+  form.reward = habit.reward ?? ''
   if (target.type === 'DAILY_SCALE' && target.rule) {
     form.ruleOp = target.rule.op
     form.ruleValue = target.rule.value
@@ -192,6 +196,7 @@ export function HabitFormPage() {
         area: form.area === '' ? null : form.area,
         // Only checks and goals have a minimum version.
         minimumVersion: supportsMinimum(form.targetType) ? form.minimumVersion : null,
+        reward: form.reward,
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -431,6 +436,16 @@ export function HabitFormPage() {
             {form.description.length} / {MAX_DESCRIPTION_LENGTH}
           </small>
         </div>
+
+        <label className="field">
+          <span>Reward (optional)</span>
+          <input
+            value={form.reward}
+            onChange={(e) => update({ reward: e.target.value })}
+            maxLength={MAX_REWARD_LENGTH}
+            placeholder="Earn it: e.g. new running shoes after 30 days"
+          />
+        </label>
 
         <label className="field">
           <span>Start date</span>

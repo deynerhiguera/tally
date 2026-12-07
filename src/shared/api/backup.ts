@@ -1,5 +1,12 @@
 import type { IsoDate } from '../domain/date'
 import { validateLogValue, type Habit, type HabitLog } from '../domain/habit'
+import {
+  isFocusDecision,
+  isYearMonthText,
+  MAX_FOCUS_NOTE_LENGTH,
+  type FocusDecision,
+  type FocusPeriod,
+} from '../domain/focus'
 import type { WeeklyReview } from '../domain/review'
 import {
   InvalidInputError,
@@ -22,19 +29,32 @@ import {
  * - 5: optional `area` on habits.
  * - 6: optional `minimumVersion` on habits, `effort: 'MINIMUM'` on check and count logs, and a
  *   `reviews` list (weekly reviews). A file without `reviews` keeps the reviews already saved.
+ * - 7: optional `reward` on habits, and `focusPeriods` + `focusDecisions` (focus habit of the
+ *   month). A file without them keeps the saved focus periods whose habit is still there.
  * Each version only adds optional fields, so older files import unchanged.
  */
-export const BACKUP_SCHEMA_VERSION = 6
+export const BACKUP_SCHEMA_VERSION = 7
+
+/**
+ * Everything besides habits and logs. On import, a list that is left out (a file from before
+ * it existed) keeps what is already saved instead of erasing it.
+ */
+export interface BackupExtras {
+  /** Weekly reviews (version 6). */
+  reviews?: WeeklyReview[]
+  /** Focus habit periods (version 7). */
+  focusPeriods?: FocusPeriod[]
+  /** End-of-month focus decisions (version 7), only together with `focusPeriods`. */
+  focusDecisions?: FocusDecision[]
+}
 
 /** A complete copy of the user's data. Habits are listed in display order. */
-export interface Backup {
+export interface Backup extends BackupExtras {
   app: 'tally'
   schemaVersion: number
   exportedAt: string
   habits: Habit[]
   logs: HabitLog[]
-  /** Weekly reviews. Absent in files from before version 6: importing them keeps the saved reviews. */
-  reviews?: WeeklyReview[]
 }
 
 export interface BackupSummary {
@@ -53,7 +73,7 @@ export function createBackup(
   habits: Habit[],
   logs: HabitLog[],
   now: Date = new Date(),
-  reviews: WeeklyReview[] = [],
+  extras: BackupExtras = {},
 ): Backup {
   return {
     app: 'tally',
@@ -61,7 +81,9 @@ export function createBackup(
     exportedAt: now.toISOString(),
     habits,
     logs,
-    reviews,
+    reviews: extras.reviews ?? [],
+    focusPeriods: extras.focusPeriods ?? [],
+    focusDecisions: extras.focusDecisions ?? [],
   }
 }
 
@@ -160,5 +182,67 @@ export function parseBackup(value: unknown): Backup {
       return review
     })
   }
+  const focusPeriods = value['focusPeriods']
+  if (focusPeriods !== undefined) {
+    if (!Array.isArray(focusPeriods)) fail('The backup focus list is not a list.')
+    parsed.focusPeriods = focusPeriods.map((raw: unknown, i: number) => parseFocusPeriod(raw, i, byId))
+    const ids = new Set(parsed.focusPeriods.map((period) => period.id))
+    if (ids.size !== parsed.focusPeriods.length) fail('The backup contains the same focus period twice.')
+    if (parsed.focusPeriods.filter((period) => period.endDate === undefined).length > 1) {
+      fail('The backup has more than one current focus habit.')
+    }
+    const rawDecisions = value['focusDecisions'] ?? []
+    if (!Array.isArray(rawDecisions)) fail('The backup focus decision list is not a list.')
+    const keys = new Set<string>()
+    parsed.focusDecisions = rawDecisions.map((raw: unknown, i: number) => {
+      const decision = parseFocusDecision(raw, i, ids)
+      const key = `${decision.focusId}|${decision.month}`
+      if (keys.has(key)) fail(`Focus decision ${i + 1} repeats a month that is already in the backup.`)
+      keys.add(key)
+      return decision
+    })
+  }
   return parsed
+}
+
+function parseFocusPeriod(raw: unknown, i: number, habits: ReadonlyMap<string, Habit>): FocusPeriod {
+  const where = `Focus period ${i + 1}`
+  if (!isRecord(raw)) fail(`${where} is not an object.`)
+  try {
+    const period: FocusPeriod = {
+      id: parseId(raw['id']),
+      habitId: parseId(raw['habitId'], 'habitId'),
+      startDate: parseDate(raw['startDate'], 'startDate'),
+    }
+    if (raw['endDate'] !== undefined && raw['endDate'] !== null) {
+      period.endDate = parseDate(raw['endDate'], 'endDate')
+      if (period.endDate <= period.startDate) fail('endDate must be after startDate.')
+    }
+    if (!habits.has(period.habitId)) fail('it belongs to a habit that is not in the backup.')
+    return period
+  } catch (error) {
+    fail(`${where}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function parseFocusDecision(raw: unknown, i: number, periods: ReadonlySet<string>): FocusDecision {
+  const where = `Focus decision ${i + 1}`
+  if (!isRecord(raw)) fail(`${where} is not an object.`)
+  if (typeof raw['focusId'] !== 'string' || !periods.has(raw['focusId'])) {
+    fail(`${where} belongs to a focus period that is not in the backup.`)
+  }
+  if (!isYearMonthText(raw['month'])) fail(`${where}: month must be YYYY-MM.`)
+  if (!isFocusDecision(raw['decision'])) fail(`${where}: decision must be KEEP, ADJUST or REPLACE.`)
+  const decision: FocusDecision = {
+    focusId: raw['focusId'],
+    month: raw['month'],
+    decision: raw['decision'],
+    decidedOn: parseDate(raw['decidedOn'], 'decidedOn'),
+  }
+  const note = raw['note']
+  if (note !== undefined && note !== null) {
+    if (typeof note !== 'string' || note.length > MAX_FOCUS_NOTE_LENGTH) fail(`${where}: note is too long.`)
+    decision.note = note
+  }
+  return decision
 }

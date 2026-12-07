@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { HabitInput } from '@shared/api/habit-repository'
-import { InvalidInputError } from '@shared/api/parse'
+import type { BackupExtras } from '@shared/api/backup'
+import { decideFocus, setFocus, toFocusState, type FocusData } from '@shared/api/focus-changes'
+import { InvalidInputError, type FocusDecisionInput } from '@shared/api/parse'
+import type { FocusState } from '@shared/api/habit-repository'
+import type { FocusDecision, FocusPeriod } from '@shared/domain/focus'
 import type { IsoDate, Weekday } from '@shared/domain/date'
 import { validateLogValue, type Area, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
 import { isEmptyReview, type WeeklyReview } from '@shared/domain/review'
@@ -17,6 +21,7 @@ interface HabitRow {
   description: string | null
   area: Area | null
   minimum_version: string | null
+  reward: string | null
 }
 
 interface LogRow {
@@ -38,6 +43,7 @@ function toHabit(row: HabitRow): Habit {
   if (row.description !== null) habit.description = row.description
   if (row.area !== null) habit.area = row.area
   if (row.minimum_version !== null) habit.minimumVersion = row.minimum_version
+  if (row.reward !== null) habit.reward = row.reward
   return habit
 }
 
@@ -62,7 +68,7 @@ function toLog(row: LogRow): HabitLog {
 }
 
 const HABIT_COLUMNS =
-  'id, name, kind, target, start_date, archived_date, active_days, description, area, minimum_version'
+  'id, name, kind, target, start_date, archived_date, active_days, description, area, minimum_version, reward'
 
 const daysColumn = (days: Weekday[] | undefined) => (days ? JSON.stringify(days) : null)
 
@@ -97,9 +103,9 @@ export class HabitStore {
     this.db
       .prepare(
         `INSERT INTO habits
-           (id, name, kind, target, start_date, active_days, description, area, minimum_version, position,
-            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, name, kind, target, start_date, active_days, description, area, minimum_version, reward,
+            position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -111,6 +117,7 @@ export class HabitStore {
         input.description ?? null,
         input.area ?? null,
         input.minimumVersion ?? null,
+        input.reward ?? null,
         next,
         timestamp,
         timestamp,
@@ -128,7 +135,7 @@ export class HabitStore {
     this.db
       .prepare(
         `UPDATE habits SET name = ?, kind = ?, target = ?, start_date = ?, active_days = ?, description = ?,
-           area = ?, minimum_version = ?, updated_at = ?
+           area = ?, minimum_version = ?, reward = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -140,6 +147,7 @@ export class HabitStore {
         input.description ?? null,
         input.area ?? null,
         input.minimumVersion ?? null,
+        input.reward ?? null,
         this.now().toISOString(),
         id,
       )
@@ -230,30 +238,107 @@ export class HabitStore {
       .run(review.weekStart, review.committed, review.missedTwice, review.needsChange, timestamp, timestamp)
   }
 
-  /** Every habit (display order), every log and every weekly review, for backups. */
-  exportAll(): { habits: Habit[]; logs: HabitLog[]; reviews: WeeklyReview[] } {
+  /** The current focus, every focus period and every decision, newest first. */
+  getFocus(): FocusState {
+    return toFocusState(this.focusData())
+  }
+
+  setFocus(habitId: string, startDate: IsoDate): void {
+    this.transaction(() =>
+      this.writeFocus(setFocus(this.focusData(), this.listHabits(), habitId, startDate, randomUUID())),
+    )
+  }
+
+  decideFocus(input: FocusDecisionInput): void {
+    this.transaction(() =>
+      this.writeFocus(decideFocus(this.focusData(), this.listHabits(), input, randomUUID())),
+    )
+  }
+
+  private focusData(): FocusData {
+    const periods = (
+      this.db.prepare('SELECT id, habit_id, start_date, end_date FROM focus_periods').all() as unknown as {
+        id: string
+        habit_id: string
+        start_date: IsoDate
+        end_date: IsoDate | null
+      }[]
+    ).map((row): FocusPeriod => {
+      const period: FocusPeriod = { id: row.id, habitId: row.habit_id, startDate: row.start_date }
+      if (row.end_date !== null) period.endDate = row.end_date
+      return period
+    })
+    const decisions = (
+      this.db
+        .prepare('SELECT focus_id, month, decision, note, decided_on FROM focus_decisions')
+        .all() as unknown as {
+        focus_id: string
+        month: FocusDecision['month']
+        decision: FocusDecision['decision']
+        note: string | null
+        decided_on: IsoDate
+      }[]
+    ).map((row): FocusDecision => {
+      const decision: FocusDecision = {
+        focusId: row.focus_id,
+        month: row.month,
+        decision: row.decision,
+        decidedOn: row.decided_on,
+      }
+      if (row.note !== null) decision.note = row.note
+      return decision
+    })
+    return { periods, decisions }
+  }
+
+  /** Replaces every focus period and decision (they're small); call inside a transaction. */
+  private writeFocus({ periods, decisions }: FocusData): void {
+    this.db.exec('DELETE FROM focus_decisions; DELETE FROM focus_periods;')
+    const insertPeriod = this.db.prepare(
+      'INSERT INTO focus_periods (id, habit_id, start_date, end_date) VALUES (?, ?, ?, ?)',
+    )
+    // Ended periods first, so the "one open focus" index never sees two open ones mid-way.
+    for (const period of [...periods].sort(
+      (a, b) => Number(a.endDate === undefined) - Number(b.endDate === undefined),
+    )) {
+      insertPeriod.run(period.id, period.habitId, period.startDate, period.endDate ?? null)
+    }
+    const insertDecision = this.db.prepare(
+      'INSERT INTO focus_decisions (focus_id, month, decision, note, decided_on) VALUES (?, ?, ?, ?, ?)',
+    )
+    for (const d of decisions) insertDecision.run(d.focusId, d.month, d.decision, d.note ?? null, d.decidedOn)
+  }
+
+  /** Every habit (display order), every log, weekly review and focus period, for backups. */
+  exportAll(): { habits: Habit[]; logs: HabitLog[] } & Required<BackupExtras> {
     const rows = this.db.prepare('SELECT habit_id, date, value FROM logs ORDER BY date, habit_id').all()
+    const focus = this.getFocus()
     return {
       habits: this.listHabits(),
       logs: (rows as unknown as LogRow[]).map(toLog),
       reviews: this.listReviews(),
+      focusPeriods: focus.periods,
+      focusDecisions: focus.decisions,
     }
   }
 
   /**
    * Replaces all data with a validated backup, in one transaction: if anything fails,
    * the previous data stays untouched. Habit ids and display order are kept.
-   * Without `reviews` (a backup from before reviews existed) the saved reviews are kept.
+   * A list left out of `extras` (a backup from before it existed) keeps what is saved: reviews
+   * as they are, focus periods whose habit is still there.
    */
-  replaceAll(habits: Habit[], logs: HabitLog[], reviews?: WeeklyReview[]): void {
+  replaceAll(habits: Habit[], logs: HabitLog[], extras: BackupExtras = {}): void {
     const timestamp = this.now().toISOString()
+    const { reviews } = extras
     this.transaction(() => {
+      const savedFocus = this.focusData()
       this.db.exec('DELETE FROM logs; DELETE FROM habits;')
       const insertHabit = this.db.prepare(
         `INSERT INTO habits
            (id, name, kind, target, start_date, archived_date, active_days, description, area,
-            minimum_version, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            minimum_version, reward, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       habits.forEach((habit, position) =>
         insertHabit.run(
@@ -267,6 +352,7 @@ export class HabitStore {
           habit.description ?? null,
           habit.area ?? null,
           habit.minimumVersion ?? null,
+          habit.reward ?? null,
           position,
           timestamp,
           timestamp,
@@ -279,6 +365,14 @@ export class HabitStore {
       if (reviews) {
         this.db.exec('DELETE FROM weekly_reviews')
         for (const review of reviews) this.saveReview(review)
+      }
+      if (extras.focusPeriods) {
+        this.writeFocus({ periods: extras.focusPeriods, decisions: extras.focusDecisions ?? [] })
+      } else {
+        const ids = new Set(habits.map((habit) => habit.id))
+        const periods = savedFocus.periods.filter((period) => ids.has(period.habitId))
+        const kept = new Set(periods.map((period) => period.id))
+        this.writeFocus({ periods, decisions: savedFocus.decisions.filter((d) => kept.has(d.focusId)) })
       }
     })
   }

@@ -8,6 +8,7 @@ import {
   type Weekday,
 } from '../domain/date'
 import type { Area, Habit, HabitLog, LogValue, ScaleLevel } from '../domain/habit'
+import type { FocusDecision, FocusPeriod } from '../domain/focus'
 import type { WeeklyReview } from '../domain/review'
 import type { TimeOfDay } from '../domain/time'
 
@@ -44,6 +45,8 @@ export function createDemoData(today: IsoDate): {
   habits: Habit[]
   logs: HabitLog[]
   reviews: WeeklyReview[]
+  focusPeriods: FocusPeriod[]
+  focusDecisions: FocusDecision[]
 } {
   const start = addDays(today, -(DEMO_DAYS - 1))
   const random = createRandom(Number(today.replaceAll('-', '')))
@@ -59,7 +62,10 @@ export function createDemoData(today: IsoDate): {
 
   const habits: Habit[] = [
     { ...habit('anki', 'Anki review', 'BUILD', { type: 'DAILY_CHECK' }), minimumVersion: '5 cards' },
-    habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
+    {
+      ...habit('mobility', 'Mobility 10 min', 'BUILD', { type: 'DAILY_CHECK' }),
+      reward: 'New foam roller after 30 days',
+    },
     {
       ...habit('basketball', 'Basketball', 'BUILD', { type: 'WEEKLY_GOAL', min: 3 }),
       minimumVersion: '15 min of shooting',
@@ -189,5 +195,21 @@ export function createDemoData(today: IsoDate): {
     },
   ]
 
-  return { habits, logs, reviews }
+  // Mobility has been the focus habit for 40 days (Anki before it), so Today shows the focus card.
+  const focusStart = addDays(today, -39)
+  const focusPeriods: FocusPeriod[] = [
+    { id: 'demo-focus-1', habitId: 'demo-anki', startDate: start, endDate: focusStart },
+    { id: 'demo-focus-2', habitId: 'demo-mobility', startDate: focusStart },
+  ]
+  const focusDecisions: FocusDecision[] = [
+    {
+      focusId: 'demo-focus-1',
+      month: focusStart.slice(0, 7) as FocusDecision['month'],
+      decision: 'REPLACE',
+      note: 'Anki is automatic now; mobility needs the attention.',
+      decidedOn: focusStart,
+    },
+  ]
+
+  return { habits, logs, reviews, focusPeriods, focusDecisions }
 }
