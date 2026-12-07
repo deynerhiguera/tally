@@ -148,6 +148,36 @@ describe('minimum versions in backups', () => {
   })
 })
 
+describe('weekly reviews in backups', () => {
+  const review = {
+    weekStart: '2026-11-23',
+    committed: 'Anki',
+    missedTwice: 'Gym',
+    needsChange: 'Sleep',
+  } as const
+
+  it('round-trips reviews', () => {
+    const withReviews = createBackup(habits, logs, new Date('2026-11-27T10:00:00Z'), [review])
+    expect(roundTrip(withReviews)).toEqual(withReviews)
+    expect(summarizeBackup(withReviews).reviews).toBe(1)
+  })
+
+  it('leaves reviews out of files that have none, so saved reviews are kept', () => {
+    const withoutReviews: Record<string, unknown> = { ...backup }
+    delete withoutReviews['reviews']
+    expect(roundTrip(withoutReviews)).not.toHaveProperty('reviews')
+    expect(summarizeBackup(roundTrip(withoutReviews)).reviews).toBeNull()
+  })
+
+  it.each([
+    ['a review list that is not a list', { reviews: 'none' }, 'not a list'],
+    ['a review that is not on a Monday', { reviews: [{ ...review, weekStart: '2026-11-24' }] }, 'Review 1'],
+    ['the same week twice', { reviews: [review, review] }, 'Review 2 repeats a week'],
+  ])('rejects %s', (_, change, message) => {
+    expect(() => roundTrip({ ...backup, ...change })).toThrow(message)
+  })
+})
+
 describe('summarizeBackup', () => {
   it('counts habits and logs and finds the date range', () => {
     expect(summarizeBackup(backup)).toEqual({
@@ -157,6 +187,7 @@ describe('summarizeBackup', () => {
       logs: 2,
       firstDate: '2026-10-05',
       lastDate: '2026-11-03',
+      reviews: 0,
     })
   })
 

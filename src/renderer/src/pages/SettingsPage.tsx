@@ -327,9 +327,14 @@ function BackupSection() {
               `, from ${formatShortDate(summary.firstDate)} to ${formatShortDate(summary.lastDate)}`}
             .
           </p>
+          {summary.reviews !== null && <p>It also has {plural(summary.reviews, 'weekly review')}.</p>}
           <p className="warning">
             Importing replaces all current data ({plural(preview.current.habits, 'habit')} and{' '}
-            {plural(preview.current.logs, 'log')}). A copy of the current data is saved first.
+            {plural(preview.current.logs, 'log')}
+            {summary.reviews === null
+              ? `; your ${plural(preview.current.reviews, 'weekly review')} stay, since this file has none`
+              : ` and ${plural(preview.current.reviews, 'weekly review')}`}
+            ). A copy of the current data is saved first.
           </p>
           <div className="button-row">
             <button type="button" onClick={() => void cancelImport()} disabled={busy}>

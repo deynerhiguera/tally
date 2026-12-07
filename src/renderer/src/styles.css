@@ -1200,3 +1200,61 @@ p.minimum-version {
 .today-row.row-behind {
   border-left-color: var(--warn);
 }
+
+/* Weekly review */
+.review-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-table th,
+.review-table td {
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.review-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.review-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.review-table tbody th {
+  font-weight: 400;
+}
+
+.review-table tr.missed-twice td:nth-child(4) {
+  color: var(--fail);
+  font-weight: 600;
+}
+
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 720px;
+}
+
+.review-form .form-actions {
+  align-items: center;
+}
+
+.review-history li {
+  grid-template-columns: 180px 1fr;
+}
+
+.review-history li[aria-current='true'] a {
+  font-weight: 600;
+}
+
+.review-excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

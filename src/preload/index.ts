@@ -44,6 +44,10 @@ const api: TallyApi = {
     set: (log) => ipcRenderer.invoke(IpcChannel.logsSet, log),
     clear: (habitId, date) => ipcRenderer.invoke(IpcChannel.logsClear, habitId, date),
   },
+  reviews: {
+    list: () => ipcRenderer.invoke(IpcChannel.reviewsList),
+    save: (review) => ipcRenderer.invoke(IpcChannel.reviewsSave, review),
+  },
 }
 
 contextBridge.exposeInMainWorld('tally', api)

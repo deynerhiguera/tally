@@ -38,6 +38,17 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE habits ADD COLUMN area TEXT;`,
   // 5: optional minimum version ("10 minutes", "1 page"). Whether a log was Minimum lives in its JSON value.
   `ALTER TABLE habits ADD COLUMN minimum_version TEXT;`,
+  // 6: Sunday reviews, one per week (Monday).
+  `
+  CREATE TABLE IF NOT EXISTS weekly_reviews (
+    week_start   TEXT PRIMARY KEY,
+    committed    TEXT NOT NULL,
+    missed_twice TEXT NOT NULL,
+    needs_change TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+  ) STRICT;
+  `,
 ]
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. Use ':memory:' in tests. */

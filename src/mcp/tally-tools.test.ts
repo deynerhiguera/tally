@@ -238,6 +238,57 @@ describe('never miss twice', () => {
   })
 })
 
+describe('weekly reviews', () => {
+  it('saves a review for the week of any date, merging answers', () => {
+    expect(call('tally_save_review', { committed: 'Anki every day' })).toMatchObject({
+      saved: { weekStart: '2026-11-23', committed: 'Anki every day', missedTwice: '', needsChange: '' },
+    })
+    expect(call('tally_save_review', { week: '2026-11-25', needsChange: ' Earlier nights ' }).saved).toEqual({
+      weekStart: '2026-11-23',
+      committed: 'Anki every day',
+      missedTwice: '',
+      needsChange: 'Earlier nights',
+    })
+    call('tally_save_review', { week: '2026-11-16', missedTwice: 'Basketball' })
+    expect(call('tally_save_review', { week: '2026-11-30', committed: 'x' }).error).toMatch(
+      'this week or past',
+    )
+  })
+
+  it('lists reviews newest first with the stats of each week', () => {
+    call('tally_save_review', { week: '2026-11-16', committed: 'Start' })
+    call('tally_save_review', { committed: 'Anki every day' })
+    const { reviews } = call('tally_get_reviews')
+    expect(reviews.map((review: { weekStart: string }) => review.weekStart)).toEqual([
+      '2026-11-23',
+      '2026-11-16',
+    ])
+    expect(reviews[0]).toMatchObject({ weekEnd: '2026-11-29', committed: 'Anki every day' })
+    expect(reviews[0].stats).toContainEqual(
+      expect.objectContaining({
+        habit: 'Anki review',
+        unit: 'day',
+        successes: 2,
+        missedTwice: true,
+        fullVsMinimum: { full: 2, minimum: 0 },
+      }),
+    )
+    expect(reviews[0].stats).toContainEqual(expect.objectContaining({ habit: 'Basketball', weekTotal: 0 }))
+    expect(call('tally_get_reviews', { limit: 1 }).reviews).toHaveLength(1)
+    expect(call('tally_get_reviews', { from: '2026-11-23' }).reviews).toHaveLength(1)
+    expect(call('tally_get_reviews', { to: '2026-11-22' }).reviews).toHaveLength(1)
+  })
+
+  it('deletes a review when every answer is cleared', () => {
+    call('tally_save_review', { committed: 'Anki' })
+    expect(call('tally_save_review', { committed: '' })).toMatchObject({
+      weekStart: '2026-11-23',
+      deleted: true,
+    })
+    expect(call('tally_get_reviews').reviews).toEqual([])
+  })
+})
+
 describe('minimum version', () => {
   it('sets a minimum version and returns it from the habit tools', () => {
     const updated = call('tally_update_habit', { habit: 'Anki', minimumVersion: '10 cards' })

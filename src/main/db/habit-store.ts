@@ -4,6 +4,7 @@ import type { HabitInput } from '@shared/api/habit-repository'
 import { InvalidInputError } from '@shared/api/parse'
 import type { IsoDate, Weekday } from '@shared/domain/date'
 import { validateLogValue, type Area, type Habit, type HabitLog, type LogValue } from '@shared/domain/habit'
+import { isEmptyReview, type WeeklyReview } from '@shared/domain/review'
 
 interface HabitRow {
   id: string
@@ -38,6 +39,22 @@ function toHabit(row: HabitRow): Habit {
   if (row.area !== null) habit.area = row.area
   if (row.minimum_version !== null) habit.minimumVersion = row.minimum_version
   return habit
+}
+
+interface ReviewRow {
+  week_start: IsoDate
+  committed: string
+  missed_twice: string
+  needs_change: string
+}
+
+function toReview(row: ReviewRow): WeeklyReview {
+  return {
+    weekStart: row.week_start,
+    committed: row.committed,
+    missedTwice: row.missed_twice,
+    needsChange: row.needs_change,
+  }
 }
 
 function toLog(row: LogRow): HabitLog {
@@ -185,17 +202,50 @@ export class HabitStore {
     this.db.prepare('DELETE FROM logs WHERE habit_id = ? AND date = ?').run(habitId, date)
   }
 
-  /** Every habit (display order) and every log, for backups. */
-  exportAll(): { habits: Habit[]; logs: HabitLog[] } {
+  /** Every weekly review, newest week first. */
+  listReviews(): WeeklyReview[] {
+    const rows = this.db
+      .prepare(
+        'SELECT week_start, committed, missed_twice, needs_change FROM weekly_reviews ORDER BY week_start DESC',
+      )
+      .all()
+    return (rows as unknown as ReviewRow[]).map(toReview)
+  }
+
+  /** Creates or replaces the review of a week; a review with no answers is removed instead. */
+  saveReview(review: WeeklyReview): void {
+    if (isEmptyReview(review)) {
+      this.db.prepare('DELETE FROM weekly_reviews WHERE week_start = ?').run(review.weekStart)
+      return
+    }
+    const timestamp = this.now().toISOString()
+    this.db
+      .prepare(
+        `INSERT INTO weekly_reviews (week_start, committed, missed_twice, needs_change, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (week_start) DO UPDATE SET committed = excluded.committed,
+           missed_twice = excluded.missed_twice, needs_change = excluded.needs_change,
+           updated_at = excluded.updated_at`,
+      )
+      .run(review.weekStart, review.committed, review.missedTwice, review.needsChange, timestamp, timestamp)
+  }
+
+  /** Every habit (display order), every log and every weekly review, for backups. */
+  exportAll(): { habits: Habit[]; logs: HabitLog[]; reviews: WeeklyReview[] } {
     const rows = this.db.prepare('SELECT habit_id, date, value FROM logs ORDER BY date, habit_id').all()
-    return { habits: this.listHabits(), logs: (rows as unknown as LogRow[]).map(toLog) }
+    return {
+      habits: this.listHabits(),
+      logs: (rows as unknown as LogRow[]).map(toLog),
+      reviews: this.listReviews(),
+    }
   }
 
   /**
    * Replaces all data with a validated backup, in one transaction: if anything fails,
    * the previous data stays untouched. Habit ids and display order are kept.
+   * Without `reviews` (a backup from before reviews existed) the saved reviews are kept.
    */
-  replaceAll(habits: Habit[], logs: HabitLog[]): void {
+  replaceAll(habits: Habit[], logs: HabitLog[], reviews?: WeeklyReview[]): void {
     const timestamp = this.now().toISOString()
     this.transaction(() => {
       this.db.exec('DELETE FROM logs; DELETE FROM habits;')
@@ -226,6 +276,10 @@ export class HabitStore {
         'INSERT INTO logs (habit_id, date, value, updated_at) VALUES (?, ?, ?, ?)',
       )
       for (const log of logs) insertLog.run(log.habitId, log.date, JSON.stringify(log.value), timestamp)
+      if (reviews) {
+        this.db.exec('DELETE FROM weekly_reviews')
+        for (const review of reviews) this.saveReview(review)
+      }
     })
   }
 

@@ -8,6 +8,7 @@ import {
   parseHabitLog,
   parseIdList,
   parseLogValue,
+  parseWeeklyReview,
 } from './parse'
 
 const validInput = {
@@ -233,5 +234,26 @@ describe('parsePreferencesChange', () => {
     expect(() => parsePreferencesChange({ showInMenuBar: 'no' })).toThrow(InvalidInputError)
     expect(() => parsePreferencesChange({ demoMode: true })).toThrow('not a known preference')
     expect(() => parsePreferencesChange(null)).toThrow(InvalidInputError)
+  })
+})
+
+describe('parseWeeklyReview', () => {
+  it('trims answers and fills in missing ones', () => {
+    expect(parseWeeklyReview({ weekStart: '2026-11-23', committed: ' Anki ', missedTwice: null })).toEqual({
+      weekStart: '2026-11-23',
+      committed: 'Anki',
+      missedTwice: '',
+      needsChange: '',
+    })
+  })
+
+  it.each([
+    ['not an object', 'review'],
+    ['a bad date', { weekStart: 'monday' }],
+    ['a week not starting on Monday', { weekStart: '2026-11-24' }],
+    ['an answer that is not text', { weekStart: '2026-11-23', committed: 3 }],
+    ['an answer that is too long', { weekStart: '2026-11-23', needsChange: 'x'.repeat(2001) }],
+  ])('rejects %s', (_, value) => {
+    expect(() => parseWeeklyReview(value)).toThrow(InvalidInputError)
   })
 })

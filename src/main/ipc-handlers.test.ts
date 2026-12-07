@@ -77,6 +77,15 @@ describe('IPC handlers', () => {
     expect(call(IpcChannel.habitsList)).toMatchObject([{ name: 'Series', target: { max: 2 } }])
   })
 
+  it('saves and lists weekly reviews', () => {
+    const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' }
+    call(IpcChannel.reviewsSave, review)
+    expect(call(IpcChannel.reviewsList)).toEqual([review])
+    expect(() => call(IpcChannel.reviewsSave, { ...review, weekStart: '2026-11-24' })).toThrow(
+      InvalidInputError,
+    )
+  })
+
   it('rejects malformed input before it reaches the database', () => {
     expect(() => call(IpcChannel.habitsCreate, { name: '' })).toThrow(InvalidInputError)
     expect(() => call(IpcChannel.logsListRange, 'yesterday', '2026-11-30')).toThrow(InvalidInputError)

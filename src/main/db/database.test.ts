@@ -14,7 +14,7 @@ describe('openDatabase', () => {
     const db = openDatabase(':memory:')
     expect(schemaVersion(db)).toBe(MIGRATIONS.length)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
-    expect(tables.map((row) => row['name'])).toEqual(['habits', 'logs'])
+    expect(tables.map((row) => row['name'])).toEqual(['habits', 'logs', 'weekly_reviews'])
   })
 
   it('keeps data when the file is opened again (app restart or reinstall)', () => {
@@ -111,5 +111,26 @@ describe('migration 5: minimum version', () => {
       minimum_version: null,
     })
     expect(db.prepare('SELECT value FROM logs').get()).toEqual({ value: '{"type":"CHECK","done":true}' })
+  })
+})
+
+describe('migration 6: weekly reviews', () => {
+  it('adds an empty weekly_reviews table to a version 5 database, keeping habits and logs', () => {
+    const db = new DatabaseSync(':memory:')
+    migrate(db, MIGRATIONS.slice(0, 5))
+    db.prepare(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, minimum_version)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', '5 cards')`,
+    ).run()
+    db.prepare(`INSERT INTO logs VALUES ('h1', '2026-11-27', '{"type":"CHECK","done":true}', 'x')`).run()
+
+    migrate(db)
+    expect(schemaVersion(db)).toBe(6)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM weekly_reviews').get()).toEqual({ n: 0 })
+    expect(db.prepare('SELECT name, minimum_version FROM habits').get()).toEqual({
+      name: 'Anki',
+      minimum_version: '5 cards',
+    })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM logs').get()).toEqual({ n: 1 })
   })
 })

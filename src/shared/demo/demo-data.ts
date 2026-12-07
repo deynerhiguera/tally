@@ -1,5 +1,14 @@
-import { addDays, eachDay, isWeekend, weekdayOf, type IsoDate, type Weekday } from '../domain/date'
+import {
+  addDays,
+  eachDay,
+  isWeekend,
+  weekdayOf,
+  weekStartOf,
+  type IsoDate,
+  type Weekday,
+} from '../domain/date'
 import type { Area, Habit, HabitLog, LogValue, ScaleLevel } from '../domain/habit'
+import type { WeeklyReview } from '../domain/review'
 import type { TimeOfDay } from '../domain/time'
 
 const WORKDAYS: readonly Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI']
@@ -31,7 +40,11 @@ const clampLevel = (value: number) => Math.min(5, Math.max(1, Math.round(value))
  * target type, about 90 days of logs that improve over time, weekends a little worse,
  * and today partly logged. Pure and deterministic for a given `today`.
  */
-export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLog[] } {
+export function createDemoData(today: IsoDate): {
+  habits: Habit[]
+  logs: HabitLog[]
+  reviews: WeeklyReview[]
+} {
   const start = addDays(today, -(DEMO_DAYS - 1))
   const random = createRandom(Number(today.replaceAll('-', '')))
   const chance = (p: number) => random() < p
@@ -159,5 +172,22 @@ export function createDemoData(today: IsoDate): { habits: Habit[]; logs: HabitLo
     }
   }
 
-  return { habits, logs }
+  // Two past Sunday reviews, so the review history isn't empty.
+  const lastWeek = addDays(weekStartOf(today), -7)
+  const reviews: WeeklyReview[] = [
+    {
+      weekStart: lastWeek,
+      committed: 'Anki every day, basketball three times, in bed by 22:00 on weeknights.',
+      missedTwice: 'Mobility on Thursday and Friday.',
+      needsChange: 'Do mobility right after waking up, before checking the phone.',
+    },
+    {
+      weekStart: addDays(lastWeek, -7),
+      committed: 'Anki every day and one YouTube video this month.',
+      missedTwice: 'Nothing.',
+      needsChange: 'Keep the 5-card minimum for busy days instead of skipping.',
+    },
+  ]
+
+  return { habits, logs, reviews }
 }

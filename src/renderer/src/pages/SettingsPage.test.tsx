@@ -14,8 +14,9 @@ const preview: ImportPreview = {
     logs: 210,
     firstDate: '2026-11-01',
     lastDate: '2026-11-27',
+    reviews: 3,
   },
-  current: { habits: 7, logs: 1 },
+  current: { habits: 7, logs: 1, reviews: 2 },
 }
 
 function backupApi(overrides: Partial<TallyApi['backup']> = {}): TallyApi['backup'] {
@@ -60,13 +61,25 @@ describe('SettingsPage: backup', () => {
     expect(
       region.getByText(/Contains 8 habits \(1 archived\) and 210 logs, from Nov 1 to Nov 27/),
     ).toBeInTheDocument()
-    expect(region.getByText(/replaces all current data \(7 habits and 1 log\)/)).toBeInTheDocument()
+    expect(region.getByText('It also has 3 weekly reviews.')).toBeInTheDocument()
+    expect(
+      region.getByText(/replaces all current data \(7 habits and 1 log and 2 weekly reviews\)/),
+    ).toBeInTheDocument()
     expect(backup.confirmImport).not.toHaveBeenCalled()
 
     await user.click(region.getByRole('button', { name: 'Replace my data' }))
     expect(backup.confirmImport).toHaveBeenCalledWith('tok-1')
     expect(await screen.findByRole('status')).toHaveTextContent('/data/backups/before-import.json')
     expect(screen.queryByRole('region', { name: 'Import preview' })).not.toBeInTheDocument()
+  })
+
+  it('says that saved reviews stay when an older backup has none', async () => {
+    const older = { ...preview, summary: { ...preview.summary, reviews: null } }
+    renderSettings(backupApi({ pickImport: vi.fn(async () => older) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Import backup…' }))
+    const region = within(await screen.findByRole('region', { name: 'Import preview' }))
+    expect(region.queryByText(/It also has/)).not.toBeInTheDocument()
+    expect(region.getByText(/your 2 weekly reviews stay, since this file has none/)).toBeInTheDocument()
   })
 
   it('cancels an import', async () => {

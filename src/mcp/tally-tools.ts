@@ -1,7 +1,19 @@
 import { z } from 'zod'
 import type { HabitInput } from '@shared/api/habit-repository'
-import { InvalidInputError, parseDate, parseHabitInput, parseLogValue } from '@shared/api/parse'
-import { addDays, logicalDateOf, WEEKDAYS, type IsoDate } from '@shared/domain/date'
+import {
+  InvalidInputError,
+  parseDate,
+  parseHabitInput,
+  parseLogValue,
+  parseWeeklyReview,
+} from '@shared/api/parse'
+import { addDays, logicalDateOf, weekStartOf, WEEKDAYS, type IsoDate } from '@shared/domain/date'
+import {
+  isEmptyReview,
+  MAX_REVIEW_ANSWER_LENGTH,
+  summarizeWeek,
+  type WeeklyReview,
+} from '@shared/domain/review'
 import {
   evaluateDay,
   indexLogs,
@@ -220,6 +232,24 @@ function habitInputFrom(habit: Habit): HabitInput {
     ...(habit.description !== undefined && { description: habit.description }),
     ...(habit.area !== undefined && { area: habit.area }),
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
+  }
+}
+
+/** A saved review with the stats of its week, as the Review screen shows them. */
+function withWeekStats(review: WeeklyReview, habits: Habit[], logs: HabitLog[], today: IsoDate) {
+  return {
+    ...review,
+    weekEnd: addDays(review.weekStart, 6),
+    stats: summarizeWeek(habits, logs, review.weekStart, today).map((week) => ({
+      habit: week.habit.name,
+      unit: week.unit,
+      successes: week.successes,
+      scored: week.scored,
+      ...(week.weekTotal !== undefined && { weekTotal: week.weekTotal }),
+      ...(week.efforts !== undefined && { fullVsMinimum: week.efforts }),
+      missedTwice: week.missedTwice,
+      comebacks: week.comebacks,
+    })),
   }
 }
 
@@ -537,6 +567,66 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           )
           const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
           return { dataSource: source, updated: summarizeHabit(store.updateHabit(habit.id, input)) }
+        }),
+    },
+    {
+      name: 'tally_save_review',
+      title: 'Save a weekly review',
+      description:
+        "Saves the Sunday review of a week: answers to 'What did I commit to?' (committed), 'What did I miss twice?' (missedTwice) and 'What needs to change?' (needsChange). Any date picks its Monday–Sunday week (this week by default). Answers left out keep their saved value; an empty string clears one. A review with no answers left is deleted.",
+      inputSchema: {
+        week: dateArg.optional().describe('Any date in the week. Default: this week.'),
+        committed: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
+        missedTwice: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
+        needsChange: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore((store, source) => {
+          const weekStart = weekStartOf(dateOr(args['week']))
+          if (weekStart > weekStartOf(today()))
+            throw new InvalidInputError('You can only review this week or past weeks.')
+          const saved = store.listReviews().find((review) => review.weekStart === weekStart)
+          const changes = Object.fromEntries(
+            ['committed', 'missedTwice', 'needsChange'].flatMap((key) =>
+              args[key] === undefined ? [] : [[key, args[key]]],
+            ),
+          )
+          const review = parseWeeklyReview({ ...saved, weekStart, ...changes })
+          store.saveReview(review)
+          return isEmptyReview(review)
+            ? { dataSource: source, weekStart, deleted: true }
+            : { dataSource: source, saved: review }
+        }),
+    },
+    {
+      name: 'tally_get_reviews',
+      title: 'Weekly reviews',
+      description:
+        "Saved weekly reviews, newest first, each with that week's stats per habit (result, full vs minimum, missed twice, comebacks). Optionally only weeks from one date to another.",
+      inputSchema: {
+        from: dateArg.optional().describe('Only weeks that end on or after this date.'),
+        to: dateArg.optional().describe('Only weeks that start on or before this date.'),
+        limit: z.number().int().min(1).max(52).optional().describe('At most this many reviews. Default 8.'),
+      },
+      readOnly: true,
+      run: (args) =>
+        read((store) => {
+          const from = args['from'] === undefined ? undefined : parseDate(args['from'], 'from')
+          const to = args['to'] === undefined ? undefined : parseDate(args['to'], 'to')
+          const limit = typeof args['limit'] === 'number' ? args['limit'] : 8
+          const reviews = store
+            .listReviews()
+            .filter(
+              (review) =>
+                (from === undefined || addDays(review.weekStart, 6) >= from) &&
+                (to === undefined || review.weekStart <= to),
+            )
+            .slice(0, limit)
+          const habits = store.listHabits()
+          const first = habits.map((habit) => habit.startDate).sort()[0]
+          const logs = first === undefined ? [] : store.listLogsInRange(first, today())
+          return { reviews: reviews.map((review) => withWeekStats(review, habits, logs, today())) }
         }),
     },
     {

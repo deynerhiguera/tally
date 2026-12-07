@@ -7,6 +7,7 @@ const links = [
   { to: '/', label: 'Today', end: true },
   { to: '/month', label: 'Month', end: false },
   { to: '/habits', label: 'Habits', end: false },
+  { to: '/review', label: 'Review', end: false },
   { to: '/settings', label: 'Settings', end: false },
 ]
 

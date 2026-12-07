@@ -264,3 +264,38 @@ describe('minimum version', () => {
     ).toThrow(InvalidInputError)
   })
 })
+
+describe('weekly reviews', () => {
+  const review = {
+    weekStart: '2026-11-23',
+    committed: 'Anki',
+    missedTwice: '',
+    needsChange: 'Sleep',
+  } as const
+
+  it('saves, replaces and lists reviews newest first', () => {
+    store.saveReview({ ...review, weekStart: '2026-11-16' })
+    store.saveReview(review)
+    store.saveReview({ ...review, committed: 'Anki and gym' })
+    expect(store.listReviews().map((r) => [r.weekStart, r.committed])).toEqual([
+      ['2026-11-23', 'Anki and gym'],
+      ['2026-11-16', 'Anki'],
+    ])
+  })
+
+  it('removes a review saved with no answers', () => {
+    store.saveReview(review)
+    store.saveReview({ ...review, committed: '', needsChange: ' ' })
+    expect(store.listReviews()).toEqual([])
+  })
+
+  it('exports reviews, and keeps them when replacing data without reviews', () => {
+    store.saveReview(review)
+    const exported = store.exportAll()
+    expect(exported.reviews).toEqual([review])
+    store.replaceAll([], [])
+    expect(store.listReviews()).toEqual([review])
+    store.replaceAll([], [], [])
+    expect(store.listReviews()).toEqual([])
+  })
+})

@@ -1,5 +1,6 @@
 import type { IsoDate, Weekday } from '../domain/date'
 import type { Area, Habit, HabitKind, HabitLog, HabitTarget } from '../domain/habit'
+import type { WeeklyReview } from '../domain/review'
 
 /** Fields the user edits. The id and archive state are managed by the repository. */
 export interface HabitInput {
@@ -43,5 +44,11 @@ export interface HabitRepository {
     set(log: HabitLog): Promise<void>
     /** Removes the log for that habit and day, if any. */
     clear(habitId: string, date: IsoDate): Promise<void>
+  }
+  reviews: {
+    /** Every saved weekly review, newest week first. */
+    list(): Promise<WeeklyReview[]>
+    /** Creates or replaces the review of that week. A review with no answers is removed instead. */
+    save(review: WeeklyReview): Promise<void>
   }
 }

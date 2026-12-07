@@ -1,5 +1,12 @@
 import { IpcChannel, type AppInfo, type IpcChannelName, type Preferences } from '@shared/api/tally-api'
-import { parseDate, parseHabitInput, parseHabitLog, parseId, parseIdList } from '@shared/api/parse'
+import {
+  parseDate,
+  parseHabitInput,
+  parseHabitLog,
+  parseId,
+  parseIdList,
+  parseWeeklyReview,
+} from '@shared/api/parse'
 import { parseBoolean, parsePreferencesChange } from '@shared/api/parse'
 import type { BackupService } from './backup-service'
 import type { DataSources } from './data-sources'
@@ -65,5 +72,7 @@ export function createIpcHandlers({
     },
     [IpcChannel.backupCancelImport]: () => backup.cancelImport(),
     [IpcChannel.logsClear]: (habitId, date) => store().clearLog(parseId(habitId, 'habitId'), parseDate(date)),
+    [IpcChannel.reviewsList]: () => store().listReviews(),
+    [IpcChannel.reviewsSave]: (review) => store().saveReview(parseWeeklyReview(review)),
   }
 }

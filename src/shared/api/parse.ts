@@ -14,6 +14,12 @@ import {
   type HabitTarget,
   type LogValue,
 } from '../domain/habit'
+import {
+  MAX_REVIEW_ANSWER_LENGTH,
+  REVIEW_QUESTIONS,
+  validateReview,
+  type WeeklyReview,
+} from '../domain/review'
 import { isTimeOfDay } from '../domain/time'
 import type { HabitInput } from './habit-repository'
 import type { Preferences } from './tally-api'
@@ -236,4 +242,25 @@ export function parseIdList(value: unknown): string[] {
   const ids = value.map((id) => parseId(id))
   if (new Set(ids).size !== ids.length) fail('ids must not repeat.')
   return ids
+}
+
+/** Parses a weekly review: a Monday and three answers (missing answers are empty, text is trimmed). */
+export function parseWeeklyReview(value: unknown): WeeklyReview {
+  if (!isRecord(value)) fail('Review must be an object.')
+  const review: WeeklyReview = {
+    weekStart: parseDate(value['weekStart'], 'weekStart'),
+    committed: '',
+    missedTwice: '',
+    needsChange: '',
+  }
+  for (const { field } of REVIEW_QUESTIONS) {
+    const answer = value[field]
+    if (answer === undefined || answer === null) continue
+    if (typeof answer !== 'string')
+      fail(`${field} must be text of at most ${MAX_REVIEW_ANSWER_LENGTH} characters.`)
+    review[field] = answer.trim()
+  }
+  const problems = validateReview(review)
+  if (problems.length > 0) fail(problems.join(' '))
+  return review
 }

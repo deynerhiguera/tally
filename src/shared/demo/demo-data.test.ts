@@ -50,6 +50,12 @@ describe('createDemoData', () => {
     )
   })
 
+  it('includes two past weekly reviews that pass validation', () => {
+    expect(data.reviews.map((review) => review.weekStart)).toEqual(['2026-11-16', '2026-11-09'])
+    const json = JSON.parse(JSON.stringify(createBackup(data.habits, data.logs, new Date(), data.reviews)))
+    expect(parseBackup(json).reviews).toHaveLength(2)
+  })
+
   it('covers the last 90 days and never the future', () => {
     const dates = data.logs.map((log) => log.date).sort()
     expect(dates.at(-1)).toBe(TODAY)
