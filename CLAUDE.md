@@ -50,7 +50,7 @@ Before opening a PR: `npm run lint && npm run format:check && npm run typecheck 
 - `src/shared/domain` is **pure TypeScript**: no Electron, Node, React or DOM imports (enforced by ESLint). All business logic (streaks, limits, scoring) lives here and is unit tested.
 - `src/shared/api` defines the `TallyApi` contract. The renderer talks to the platform **only** through `window.tally` via `src/renderer/src/api/client.ts`. The renderer never imports `electron` or `node:*` (enforced by ESLint).
 - `src/main` owns windows, IPC handlers and storage. `src/preload` only maps `TallyApi` to IPC channels.
-- `src/mcp` is a stdio MCP server for Claude, built to `out/main/mcp.js` and run with the installed app's runtime (`ELECTRON_RUN_AS_NODE=1`). It reuses `HabitStore`, `parse.ts` and the domain, opens the database per call, and follows demo mode (`demo.db` only while it's on).
+- `src/mcp` is a stdio MCP server for Claude, built to `out/main/mcp.js` and run with the installed app's runtime (`ELECTRON_RUN_AS_NODE=1`). It reuses `HabitStore`, `parse.ts` and the domain, opens the database per call, and follows demo mode (`demo.db` only while it's on). Every feature must be readable and writable through it.
 - Storage: SQLite via Node's built-in `node:sqlite` (no native module to rebuild) in the main process, at `~/Library/Application Support/Tally/tally.db`. `npm run dev` uses `~/Library/Application Support/Tally Dev/` so development never touches real data. Never store user data inside the `.app` bundle.
 - Schema changes: append a migration to `MIGRATIONS` in `src/main/db/database.ts`; never edit a shipped one.
 - Demo mode uses a separate `demo.db`; real data must never be read or written while it is on. Screenshots and videos are taken in demo mode only.
@@ -64,6 +64,9 @@ Before opening a PR: `npm run lint && npm run format:check && npm run typecheck 
 - Target types: daily check, daily limit (≤ N/day), weekly limit (≤ N/week), weekly goal (≥ N/week, streaks in weeks), monthly goal (≥ N/calendar month, streaks in months), target time (vs goal, minutes early/late), daily scale 1–5. Any log can carry an optional note. Habits can have a schedule (active weekdays; days off are skipped, not missed), and target times can differ per weekday.
 - Scoring depends on the target type; the kind is framing for the UI (a daily check always means done = success).
 - Agreed rules: weeks start Monday; unlogged day on a BREAK limit = success; unlogged BUILD check / target time = miss; times before 04:00 belong to the previous day; scale habits have an optional "good if ≤/≥ X" rule (no rule → trend only); today never breaks a streak until it is over.
+- Minimum version: daily checks, weekly goals and monthly goals can have a `minimumVersion`; a done check or a count above 0 can be logged with `effort: 'MINIMUM'` (Full is the default and isn't stored). Both count as done; stats split full vs minimum.
+- Never miss twice (`domain/miss-twice.ts`): `missState` is `missed-once` / `missed-twice` over the last decided periods (days, weeks or months; pending days and days off skipped), or `behind` for a weekly goal from Thursday when the week's total < ceil(N × 3/7) or N is out of reach logging once per active day left. A comeback is a success right after a single miss. The 06:00 alert (`main/miss-alert.ts`) covers daily checks and weekly/monthly goals only, never limits.
+- Weekly review (`domain/review.ts`): one per week (Monday), three answers; saving one with no answers deletes it. Backups since v6 carry `reviews`; an older backup without them keeps the saved reviews.
 
 ## Keep docs in sync
 
