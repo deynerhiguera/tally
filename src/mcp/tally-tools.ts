@@ -49,7 +49,7 @@ import {
   type Goal,
   type GoalRule,
 } from '@shared/domain/goal'
-import { comebacks, missedTwiceRuns, missState } from '@shared/domain/miss-twice'
+import { comebacks, missedTwiceRuns, missState, missUnit } from '@shared/domain/miss-twice'
 import {
   bestStreak,
   currentStreak,
@@ -458,7 +458,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       name: 'tally_get_missed_twice',
       title: 'Never miss twice',
       description:
-        "Habits missed two or more times in a row (days; weeks for weekly goals, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on.",
+        "Habits missed two or more times in a row (days; weeks for weekly goals and weekly limits, months for monthly goals) in a date range, the last 30 days by default. Also gives each habit's comebacks in the range (done right after a single miss) and which habits need attention today: missed once, missed twice, or a weekly goal behind pace from Thursday on.",
       inputSchema: {
         from: dateArg.optional().describe('YYYY-MM-DD. Default: 29 days before `to`.'),
         to: dateArg.optional().describe('YYYY-MM-DD. Default: today.'),
@@ -494,13 +494,13 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               .map(({ habit, runs, comebacks }) => ({
                 habit: habit.name,
                 id: habit.id,
-                unit: streakUnit(habit),
+                unit: missUnit(habit),
                 runs: runs.map(({ start, end, misses }) => ({ start, end, misses })),
                 comebacks,
               })),
             comebacks: results.map(({ habit, comebacks }) => ({
               habit: habit.name,
-              unit: streakUnit(habit),
+              unit: missUnit(habit),
               count: comebacks,
             })),
             needsAttentionToday: results

@@ -230,6 +230,20 @@ describe('never miss twice', () => {
     expect(result.needsAttentionToday).not.toContainEqual(expect.objectContaining({ habit: 'Wake up' }))
   })
 
+  it('judges weekly limits per week', () => {
+    call('tally_log', { habit: 'Sweets', date: '2026-11-11', count: 3 })
+    call('tally_log', { habit: 'Sweets', date: '2026-11-17', count: 3 })
+    const result = call('tally_get_missed_twice')
+    expect(result.missedTwice).toContainEqual(
+      expect.objectContaining({
+        habit: 'Sweets',
+        unit: 'week',
+        runs: [{ start: '2026-11-09', end: '2026-11-22', misses: 2 }],
+      }),
+    )
+    expect(result.comebacks).toContainEqual({ habit: 'Sweets', unit: 'week', count: 0 })
+  })
+
   it('validates the range', () => {
     expect(call('tally_get_missed_twice', { from: '2026-11-27', to: '2026-11-01' }).error).toMatch(
       'from must be',

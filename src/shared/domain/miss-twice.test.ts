@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comebacks, isBehindThisWeek, missedTwiceRuns, missState } from './miss-twice'
+import { comebacks, isBehindThisWeek, missedTwiceRuns, missState, missUnit } from './miss-twice'
 import { scoredPeriods } from './stats'
 import { check, count, makeHabit, makeLogs } from './test-helpers'
 
@@ -137,5 +137,48 @@ describe('comebacks', () => {
 describe('scoredPeriods', () => {
   it('is empty when the range is backwards', () => {
     expect(scoredPeriods(weekly, makeLogs({}), '2026-11-26', '2026-11-23', TODAY)).toEqual([])
+  })
+})
+
+describe('weekly limits are judged per week', () => {
+  // Bread: at most 2 a week. Week of Nov 30 went over on Wednesday Dec 2.
+  const bread = makeHabit({ type: 'WEEKLY_LIMIT', max: 2 }, { startDate: '2026-11-16', kind: 'BREAK' })
+  const MONDAY = '2026-12-07'
+  const overLastWeek = makeLogs({ '2026-11-30': count(1), '2026-12-02': count(2) })
+
+  it('uses weeks as the unit, while streaks keep counting days', () => {
+    expect(missUnit(bread)).toBe('week')
+    expect(missUnit(weekly)).toBe('week')
+    expect(missUnit(daily)).toBe('day')
+    expect(scoredPeriods(bread, overLastWeek, '2026-11-30', '2026-12-06', MONDAY)).toHaveLength(7)
+  })
+
+  it('counts one week over the limit as a single miss, not several missed days', () => {
+    expect(missState(bread, overLastWeek, MONDAY)).toBe('missed-once')
+    expect(missedTwiceRuns(bread, overLastWeek, '2026-11-16', MONDAY, MONDAY)).toEqual([])
+  })
+
+  it('reports two weeks over the limit in a row as missed twice, in weeks', () => {
+    const twoWeeks = makeLogs({ '2026-11-24': count(3), '2026-12-02': count(3) })
+    expect(missState(bread, twoWeeks, MONDAY)).toBe('missed-twice')
+    expect(missedTwiceRuns(bread, twoWeeks, '2026-11-16', MONDAY, MONDAY)).toEqual([
+      { start: '2026-11-23', end: '2026-12-06', misses: 2, unit: 'week' },
+    ])
+  })
+
+  it('counts a week already over the limit at once, and skips an open week within it', () => {
+    const overNow = makeLogs({ '2026-11-25': count(3), '2026-12-07': count(3) })
+    expect(missState(bread, overNow, MONDAY)).toBe('missed-once')
+    const withinNow = makeLogs({ '2026-11-25': count(3), '2026-12-07': count(1) })
+    expect(missState(bread, withinNow, MONDAY)).toBe('ok')
+    expect(comebacks(bread, withinNow, '2026-11-16', MONDAY, MONDAY)).toBe(1)
+  })
+
+  it('skips weeks with no active day', () => {
+    const fridays = { ...bread, activeDays: ['FRI' as const] }
+    const logs = makeLogs({ '2026-11-20': count(3), '2026-12-04': count(3) })
+    // Monday Dec 7 is a day off, so the open week has no decided or pending day yet.
+    expect(missedTwiceRuns(fridays, logs, '2026-11-16', MONDAY, MONDAY)).toEqual([])
+    expect(missState(fridays, logs, '2026-12-11')).toBe('missed-once')
   })
 })
