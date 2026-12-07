@@ -121,6 +121,36 @@ You only need to do this once per install.
   - A **Demo data** badge shows in the sidebar.
   - Backups are disabled in demo mode.
 
+## Use Tally from Claude (MCP)
+
+Tally ships with a local [MCP](https://modelcontextprotocol.io) server, so Claude can read and log your habits: "how am I doing today?", "log basketball, pickup game", "what's my Anki streak?", "make sweets at most 1 a week".
+
+It runs on your Mac with the installed app's own runtime. Nothing is sent anywhere except to the Claude app you connect it to. It follows the same rules as the app and respects demo mode.
+
+**Claude Code:**
+
+```bash
+claude mcp add --scope user tally -e ELECTRON_RUN_AS_NODE=1 -- \
+  /Applications/Tally.app/Contents/MacOS/Tally \
+  /Applications/Tally.app/Contents/Resources/app.asar/out/main/mcp.js
+```
+
+**Claude desktop app:** add this to `~/Library/Application Support/Claude/claude_desktop_config.json` and restart Claude:
+
+```json
+{
+  "mcpServers": {
+    "tally": {
+      "command": "/Applications/Tally.app/Contents/MacOS/Tally",
+      "args": ["/Applications/Tally.app/Contents/Resources/app.asar/out/main/mcp.js"],
+      "env": { "ELECTRON_RUN_AS_NODE": "1" }
+    }
+  }
+}
+```
+
+Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs` (read), `tally_log`, `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits).
+
 ## Development
 
 ```bash
@@ -144,6 +174,7 @@ src/
   main/            Electron main process: window, SQLite storage, IPC, backups, demo mode
   preload/         Exposes TallyApi to the UI as window.tally
   renderer/        React UI (talks to the platform only through TallyApi)
+  mcp/             MCP server for Claude, built into the app as out/main/mcp.js
 ```
 
 The business logic is pure TypeScript. The React UI depends only on a typed API contract, never on Electron directly. Both can be reused later for a web or mobile version with a different storage backend.

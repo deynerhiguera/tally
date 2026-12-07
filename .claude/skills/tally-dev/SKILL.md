@@ -36,6 +36,7 @@ src/
     db/database.ts     openDatabase(path) + MIGRATIONS (PRAGMA user_version)
     db/habit-store.ts  HabitStore: synchronous SQLite queries for habits and logs (+ exportAll / replaceAll)
     backup-service.ts  BackupService: export to file, two-step import (pickImport → confirmImport), FileDialogs injected
+  mcp/                 MCP server for Claude: index.ts (stdio entry), store-access.ts, tally-tools.ts (+ tests)
   preload/             Maps TallyApi → ipcRenderer.invoke, exposes it as window.tally (CJS, sandboxed)
   renderer/
     index.html         CSP lives here
@@ -59,6 +60,17 @@ test/setup.ts          Testing Library matchers
 ```
 
 Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse.ts` → `HabitStore` → SQLite**.
+
+### MCP server (Claude)
+
+- `src/mcp/index.ts` → `out/main/mcp.js` (second input of the main build in `electron.vite.config.ts`; the SDK and zod are devDependencies so they're bundled, not needed at runtime).
+- `store-access.ts`: `createStoreAccess(dir)` reads `settings.json` and opens `tally.db` (or `demo.db` while demo mode is on; error if it's missing) **for each call**, then closes it. Never writes real data in demo mode.
+- `tally-tools.ts`: `createTallyTools(withStore, now)` returns the tools (zod input shape + `run`). `resolveHabit` accepts an id, a name or a unique part of a name and prefers habits that aren't archived. Writes go through `parse.ts` and `HabitStore`, so the app's rules apply. `toToolResult` turns errors into `isError` results.
+- Tests: `tally-tools.test.ts` runs every tool against a temp data folder (`// @vitest-environment node`).
+- Run it by hand: `npm run build`, then `TALLY_DATA_DIR=<folder> ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron out/main/mcp.js` and send JSON-RPC lines on stdin.
+- Connected clients (Claude Code user scope, Claude desktop `claude_desktop_config.json`) point at `/Applications/Tally.app`, so they pick up changes after `npm run install:mac` (restart the Claude desktop app; start a new Claude Code session).
+- **New tool** → add it to `createTallyTools` with a test; adding a habit type makes `describeTarget` / `progressOn` in `tally-tools.ts` fail to typecheck until they handle it.
+- Known limit: the app window and menu bar don't refresh after a change made through MCP until you navigate or log something in the app.
 
 ### Demo mode
 

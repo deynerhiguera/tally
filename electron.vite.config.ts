@@ -7,6 +7,15 @@ const alias = { '@shared': resolve(import.meta.dirname, 'src/shared') }
 export default defineConfig({
   main: {
     resolve: { alias },
+    build: {
+      // The MCP server ships with the app and runs with its runtime (ELECTRON_RUN_AS_NODE).
+      rolldownOptions: {
+        input: {
+          index: resolve(import.meta.dirname, 'src/main/index.ts'),
+          mcp: resolve(import.meta.dirname, 'src/mcp/index.ts'),
+        },
+      },
+    },
   },
   preload: {
     resolve: { alias },
