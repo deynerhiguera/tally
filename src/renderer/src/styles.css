@@ -1131,3 +1131,130 @@ textarea {
   padding: 8px 10px 4px;
   text-align: left;
 }
+
+/* Minimum version */
+.minimum-version {
+  font-size: 12px;
+}
+
+p.minimum-version {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.effort-toggle button {
+  min-width: 64px;
+}
+
+/* A day done with the minimum version: same color as a success, lighter. */
+.cell.cell-minimum button,
+.swatch.cell-minimum {
+  opacity: 0.55;
+}
+
+/* Never miss twice */
+:root {
+  --warn: #8a5a00;
+  --warn-bg: #fdf1d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warn: #f2c36b;
+    --warn-bg: #3d2f12;
+  }
+}
+
+.habit-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.miss-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.miss-badge.miss-missed-once,
+.miss-badge.miss-behind {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.miss-badge.miss-missed-twice {
+  color: var(--fail);
+  background: var(--fail-bg);
+}
+
+.today-row.row-missed-twice {
+  border-left-color: var(--fail);
+  background: var(--fail-bg);
+}
+
+.today-row.row-behind {
+  border-left-color: var(--warn);
+}
+
+/* Weekly review */
+.review-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-table th,
+.review-table td {
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.review-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.review-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.review-table tbody th {
+  font-weight: 400;
+}
+
+.review-table tr.missed-twice td:nth-child(4) {
+  color: var(--fail);
+  font-weight: 600;
+}
+
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 720px;
+}
+
+.review-form .form-actions {
+  align-items: center;
+}
+
+.review-history li {
+  grid-template-columns: 180px 1fr;
+}
+
+.review-history li[aria-current='true'] a {
+  font-weight: 600;
+}
+
+.review-excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

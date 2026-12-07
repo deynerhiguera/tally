@@ -17,7 +17,9 @@ src/
       time.ts          TimeOfDay (HH:mm), minutesFromGoal, formatMinutesFromGoal
       habit.ts         Habit, HabitTarget, LogValue, HabitLog types + validateTarget / validateLogValue
       evaluate.ts      evaluateDay / evaluateRange → DayStatus, indexLogs, weekCountThrough
-      stats.ts         currentStreak, bestStreak, successRate, averageMinutesFromGoal, scaleTrend
+      stats.ts         currentStreak, bestStreak, successRate, scoredPeriods, effortBreakdown, averageMinutesFromGoal, scaleTrend
+      miss-twice.ts    missState (missed-once / missed-twice / behind), isBehindThisWeek, missedTwiceRuns, comebacks
+      review.ts        WeeklyReview, REVIEW_QUESTIONS, validateReview, summarizeWeek (per-habit stats of a week)
       test-helpers.ts  makeHabit / makeLogs for tests only
     api/
       tally-api.ts         TallyApi contract (= HabitRepository + app info) + IPC channel names
@@ -28,10 +30,11 @@ src/
   main/                Electron main process
     index.ts           Window, single-instance lock, creates DataSources, registers IPC
     data-sources.ts    DataSources: real tally.db + demo.db while demo mode is on
-    settings-store.ts  SettingsStore: typed settings.json (demoMode, showInMenuBar); tolerant of old or broken files
+    settings-store.ts  SettingsStore: typed settings.json (demoMode, showInMenuBar, reminder, missAlertEnabled); tolerant of old or broken files
     tray-summary.ts    buildTraySummary(habits, logs, today) → menu bar title ("3/7") and items (pure, tested)
     tray.ts            TrayController: Electron Tray with a template icon; menu rebuilt on every click
     reminder.ts        isReminderDue / reminderMessage: pure daily-reminder rules (tested)
+    miss-alert.ts      missAlertMessage: the 06:00 "never miss twice" notification text (pure, tested)
     ipc-handlers.ts    createIpcHandlers(store): channel → parse args → store (no Electron imports, tested)
     db/database.ts     openDatabase(path) + MIGRATIONS (PRAGMA user_version)
     db/habit-store.ts  HabitStore: synchronous SQLite queries for habits and logs (+ exportAll / replaceAll)
@@ -44,7 +47,7 @@ src/
       main.tsx         <ApiProvider api={getApi()}> + HashRouter
       api/client.ts    getApi(): the ONLY place that reads window.tally
       api/ApiProvider.tsx, api/useApi.ts   React context: screens call useApi(), never window.tally
-      AppRoutes.tsx    Routes: / (Today, ?date=YYYY-MM-DD for past days), /month (?month=YYYY-MM), /habits, /habits/new, /habits/:id, /habits/:id/edit, /settings
+      AppRoutes.tsx    Routes: / (Today, ?date=YYYY-MM-DD for past days), /month (?month=YYYY-MM), /habits, /habits/new, /habits/:id, /habits/:id/edit, /review (?week=YYYY-MM-DD), /settings
       components/      Shared UI pieces (Layout, StatusPill, TrendChart, …)
       components/log-controls/  One control per target type (Check, Counter, Time, Scale), all take LogControlProps
       pages/           One file per screen + its *.test.tsx
@@ -70,6 +73,7 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 - Run it by hand: `npm run build`, then `TALLY_DATA_DIR=<folder> ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron out/main/mcp.js` and send JSON-RPC lines on stdin.
 - Connected clients (Claude Code user scope, Claude desktop `claude_desktop_config.json`) point at `/Applications/Tally.app`, so they pick up changes after `npm run install:mac` (restart the Claude desktop app; start a new Claude Code session).
 - **New tool** → add it to `createTallyTools` with a test; adding a habit type makes `describeTarget` / `progressOn` in `tally-tools.ts` fail to typecheck until they handle it.
+- Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats` (with `fullVsMinimumLast30Days`), `tally_get_logs`, `tally_get_missed_twice`, `tally_log` (`effort: full | minimum`), `tally_clear_log`, `tally_create_habit` / `tally_update_habit` (`minimumVersion`), `tally_archive_habit`, `tally_unarchive_habit`, `tally_save_review` (merges answers into the week's review), `tally_get_reviews` (with each week's stats).
 - Known limit: the app window and menu bar don't refresh after a change made through MCP until you navigate or log something in the app.
 
 ### Demo mode
@@ -98,7 +102,8 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 
 ### Backups
 
-- Format: `{ app: 'tally', schemaVersion, exportedAt, habits, logs }`, habits in display order. `BACKUP_SCHEMA_VERSION` lives in `src/shared/api/backup.ts` (currently **4**: notes on any log in v2, schedules in v3, descriptions in v4, areas in v5; older files import unchanged). Keep the version history comment in that file up to date.
+- Format: `{ app: 'tally', schemaVersion, exportedAt, habits, logs, reviews }`, habits in display order. `BACKUP_SCHEMA_VERSION` lives in `src/shared/api/backup.ts` (currently **6**: notes on any log in v2, schedules in v3, descriptions in v4, areas in v5, minimum versions, Minimum logs and weekly reviews in v6; older files import unchanged). Keep the version history comment in that file up to date.
+- `reviews` is optional when reading: a file without it (v1–v5) **keeps the saved reviews** (`HabitStore.replaceAll(habits, logs, reviews?)`); a file with it replaces them.
 - **Changing the data shape** (new habit field, new log value): bump `BACKUP_SCHEMA_VERSION` and teach `parseBackup` to read every older version, with a test that imports an old file. Never break old backups.
 - Import is two steps: `pickImport` validates the whole file and keeps it in memory behind a token; `confirmImport(token)` writes a safety copy to `userData/backups/before-import-*.json` and then calls `HabitStore.replaceAll` in one transaction.
 - `BackupService` gets its dialogs injected (`FileDialogs`), so tests run with real temp files and fake dialogs.
@@ -120,7 +125,7 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 
 - SQLite via Node's built-in `node:sqlite` (`DatabaseSync`), so there's no native module to rebuild for Electron, and Vitest uses the same engine.
 - File: `~/Library/Application Support/Tally/tally.db` (installed app) or `…/Tally Dev/tally.db` (`npm run dev`). WAL mode, foreign keys on.
-- Tables: `habits` (target stored as JSON, `position` for order, `archived_date`, `active_days` JSON since migration 2, `description` since migration 3, `area` since migration 4) and `logs` (primary key `habit_id, date`, value stored as JSON).
+- Tables: `habits` (target stored as JSON, `position` for order, `archived_date`, `active_days` JSON since migration 2, `description` since migration 3, `area` since migration 4, `minimum_version` since migration 5), `logs` (primary key `habit_id, date`, value stored as JSON, including `effort`) and `weekly_reviews` (primary key `week_start`, since migration 6).
 - Logs are upserted: one value per habit per day. Habits are archived, never deleted. A habit's target _type_ can't change after creation.
 - **Schema change** → append SQL to `MIGRATIONS` in `src/main/db/database.ts`, add a test, never edit a shipped migration. An app opening a DB from a newer schema refuses with a clear error.
 - **New IPC call** → add the method to `HabitRepository` (or `TallyApi`), a channel in `IpcChannel`, a parser in `parse.ts` if it takes input, the handler in `ipc-handlers.ts` (the "every channel has a handler" test catches misses) and the mapping in `src/preload/index.ts`.
@@ -168,6 +173,12 @@ A habit can have an optional `area` (`AREAS`: ENGLISH, CAREER, ATHLETE, BRAND, U
 A habit can have an optional `description` (≤ `MAX_DESCRIPTION_LENGTH` = 1000 characters, trimmed, line breaks kept). It's edited in the form and shown above the stats on the habit's page (`white-space: pre-wrap`).
 
 Every logged value can carry an optional `note` (`withNote(value, note)` sets or removes it). Controls keep the note when the value changes; clearing a log removes it. Today shows a **Note** button per habit (scale habits keep their own note field).
+
+**Minimum version.** `supportsMinimum(type)` is true for daily checks, weekly goals and monthly goals. Such a habit can have `minimumVersion` (≤ 80 chars), and a done check or a count above 0 can carry `effort: 'MINIMUM'` (`withEffort`, `effortOf`; Full is the default and never stored). Scoring ignores effort. Today shows a Full / Minimum switch (`EffortToggle`) for habits with a minimum version; the counter keeps the effort when the count changes. Stats: `effortBreakdown`.
+
+**Never miss twice.** `missState(habit, logs, today)` looks at the last two decided periods (`scoredPeriods`, skipping pending and inactive): `missed-once`, `missed-twice`, else `ok`; weekly goals return `behind` first when `isBehindThisWeek` (Thursday on, total < ceil(N × 3/7) or N unreachable logging once per active day left). Today shows badges only for the current day and loads `MISS_LOOKBACK_DAYS` of logs. `comebacks` counts success → miss → success (a single miss). The main process sends one combined notification at 06:00 (`missAlertMessage`, catch-up until noon, setting `missAlertEnabled`, on by default) for daily checks missed yesterday, weekly goals on the Monday after a missed week, monthly goals on the 1st after a missed month, and weekly goals behind pace. Limits, times and scales are never in it.
+
+**Weekly review.** `/review` shows `summarizeWeek` (per habit: result, full / minimum, missed twice, comebacks) and the three `REVIEW_QUESTIONS`; saved via `api.reviews.save` (one per Monday; no answers → deleted) and listed newest first in the history.
 
 Weekly goals are scored per week: a week is `success` once its total reaches N (all its days, even days without a log), `pending` while the week is still open, and `fail` once it ends below N. Streaks and success rates for weekly goals count **weeks** (`streakUnit(habit)` returns `'week'`); the UI uses that unit in labels.
 

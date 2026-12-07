@@ -108,9 +108,31 @@ describe('BackupService', () => {
     const preview = await service.pickImport()
     const { safetyBackupPath } = service.confirmImport(preview?.token ?? '')
 
-    expect(store.exportAll()).toEqual({ habits: [], logs: [] })
+    expect(store.exportAll()).toEqual({ habits: [], logs: [], reviews: [] })
     expect(readdirSync(join(dir, 'safety'))).toEqual(['before-import-2026-11-27T10-00-00-000Z.json'])
     expect(JSON.parse(readFileSync(safetyBackupPath, 'utf8')).habits[0].name).toBe('Anki')
+  })
+
+  it('keeps saved reviews when the backup has none, and replaces them when it has some', async () => {
+    seed(store)
+    const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' } as const
+    store.saveReview(review)
+    const file = join(dir, 'old.json')
+    const old = { app: 'tally', schemaVersion: 5, exportedAt: now().toISOString(), habits: [], logs: [] }
+    writeFileSync(file, JSON.stringify(old))
+    dialogs.open = file
+
+    let preview = await service.pickImport()
+    expect(preview).toMatchObject({ summary: { reviews: null }, current: { reviews: 1 } })
+    service.confirmImport(preview?.token ?? '')
+    expect(store.listReviews()).toEqual([review])
+
+    const other = { ...review, weekStart: '2026-11-16', committed: 'Gym' }
+    writeFileSync(file, JSON.stringify({ ...old, schemaVersion: 6, reviews: [other] }))
+    preview = await service.pickImport()
+    expect(preview?.summary.reviews).toBe(1)
+    service.confirmImport(preview?.token ?? '')
+    expect(store.listReviews()).toEqual([other])
   })
 
   it('rejects invalid files without changing anything', async () => {

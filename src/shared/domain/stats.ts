@@ -1,15 +1,9 @@
 import { addDays, eachDay, monthEndOf, monthStartOf, weekStartOf, type IsoDate } from './date'
 import { evaluateDay, type DayStatus, type LogIndex } from './evaluate'
-import { goalOn, type Habit, type ScaleLevel } from './habit'
+import { effortOf, goalOn, isDoneValue, type Habit, type ScaleLevel } from './habit'
 import { minutesFromGoal } from './time'
 
 const COUNTS: ReadonlySet<DayStatus> = new Set(['success', 'fail'])
-
-/** Last day a habit can be scored: today, or the day before it was archived. */
-function lastScoredDay(habit: Habit, today: IsoDate): IsoDate {
-  if (habit.archivedDate !== undefined && habit.archivedDate <= today) return addDays(habit.archivedDate, -1)
-  return today
-}
 
 /** Weekly goals are measured in weeks, monthly goals in months; every other habit in days. */
 export type StreakUnit = 'day' | 'week' | 'month'
@@ -20,11 +14,46 @@ export function streakUnit(habit: Habit): StreakUnit {
   return 'day'
 }
 
+/** One scored period: a day, a Monday–Sunday week (weekly goals) or a calendar month (monthly goals). */
+export interface Period {
+  /** First day of the period inside the range. */
+  start: IsoDate
+  /** Last day of the period inside the range. */
+  end: IsoDate
+  status: DayStatus
+}
+
 /**
- * The status of each period (day, Monday–Sunday week for weekly goals, or calendar month for
- * monthly goals) from `from` to `to`, oldest first. A period takes the status of its last day
+ * Every period from `from` to `to`, oldest first. A period takes the status of its last day
  * inside the range.
  */
+export function scoredPeriods(
+  habit: Habit,
+  logs: LogIndex,
+  from: IsoDate,
+  to: IsoDate,
+  today: IsoDate,
+): Period[] {
+  if (from > to) return []
+  const unit = streakUnit(habit)
+  if (unit === 'day') {
+    return eachDay(from, to).map((day) => ({
+      start: day,
+      end: day,
+      status: evaluateDay(habit, logs, day, today),
+    }))
+  }
+  const periods: Period[] = []
+  let start = unit === 'week' ? weekStartOf(from) : monthStartOf(from)
+  while (start <= to) {
+    const periodEnd = unit === 'week' ? addDays(start, 6) : monthEndOf(start)
+    const end = periodEnd < to ? periodEnd : to
+    periods.push({ start: start < from ? from : start, end, status: evaluateDay(habit, logs, end, today) })
+    start = addDays(periodEnd, 1)
+  }
+  return periods
+}
+
 function periodStatuses(
   habit: Habit,
   logs: LogIndex,
@@ -32,16 +61,13 @@ function periodStatuses(
   to: IsoDate,
   today: IsoDate,
 ): DayStatus[] {
-  const unit = streakUnit(habit)
-  if (unit === 'day') return eachDay(from, to).map((day) => evaluateDay(habit, logs, day, today))
-  const statuses: DayStatus[] = []
-  let start = unit === 'week' ? weekStartOf(from) : monthStartOf(from)
-  while (start <= to) {
-    const end = unit === 'week' ? addDays(start, 6) : monthEndOf(start)
-    statuses.push(evaluateDay(habit, logs, end < to ? end : to, today))
-    start = addDays(end, 1)
-  }
-  return statuses
+  return scoredPeriods(habit, logs, from, to, today).map((period) => period.status)
+}
+
+/** Last day a habit can be scored: today, or the day before it was archived. */
+export function lastScoredDay(habit: Habit, today: IsoDate): IsoDate {
+  if (habit.archivedDate !== undefined && habit.archivedDate <= today) return addDays(habit.archivedDate, -1)
+  return today
 }
 
 /**
@@ -129,4 +155,22 @@ export function scaleTrend(logs: LogIndex, from: IsoDate, to: IsoDate): TrendPoi
     const value = logs.get(date)
     return { date, level: value?.type === 'SCALE' ? value.level : null }
   })
+}
+
+export interface EffortBreakdown {
+  /** Days done in full (the default). */
+  full: number
+  /** Days where only the minimum version was done. */
+  minimum: number
+}
+
+/** Days done from `from` to `to` (a checked check or a count above 0), split into full and minimum. */
+export function effortBreakdown(logs: LogIndex, from: IsoDate, to: IsoDate): EffortBreakdown {
+  const breakdown: EffortBreakdown = { full: 0, minimum: 0 }
+  for (const [date, value] of logs) {
+    if (date < from || date > to || !isDoneValue(value)) continue
+    if (effortOf(value) === 'MINIMUM') breakdown.minimum++
+    else breakdown.full++
+  }
+  return breakdown
 }

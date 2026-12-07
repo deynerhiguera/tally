@@ -63,8 +63,8 @@ export class DataSources {
     this.removeDemoFiles()
     this.demoDb = openDatabase(this.demoPath)
     this.demo = new HabitStore(this.demoDb, this.now)
-    const { habits, logs } = createDemoData(logicalDateOf(this.now()))
-    this.demo.replaceAll(habits, logs)
+    const { habits, logs, reviews } = createDemoData(logicalDateOf(this.now()))
+    this.demo.replaceAll(habits, logs, reviews)
   }
 
   private closeDemo(): void {

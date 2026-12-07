@@ -228,3 +228,74 @@ describe('areas', () => {
     expect(other.getHabit(habit.id).area).toBe('SPIRIT')
   })
 })
+
+describe('minimum version', () => {
+  it('stores, changes, removes and exports a minimum version and Minimum logs', () => {
+    const habit = store.createHabit({ ...anki, minimumVersion: '10 cards' })
+    expect(store.getHabit(habit.id).minimumVersion).toBe('10 cards')
+    expect(store.updateHabit(habit.id, { ...anki, minimumVersion: '5 cards' }).minimumVersion).toBe('5 cards')
+    expect(store.updateHabit(habit.id, anki)).not.toHaveProperty('minimumVersion')
+
+    store.updateHabit(habit.id, { ...anki, minimumVersion: '1 card' })
+    store.setLog({
+      habitId: habit.id,
+      date: '2026-11-20',
+      value: { type: 'CHECK', done: true, effort: 'MINIMUM' },
+    })
+    const exported = store.exportAll()
+    const other = new HabitStore(openDatabase(':memory:'))
+    other.replaceAll(exported.habits, exported.logs)
+    expect(other.getHabit(habit.id).minimumVersion).toBe('1 card')
+    expect(other.listLogsForHabit(habit.id)[0]?.value).toEqual({
+      type: 'CHECK',
+      done: true,
+      effort: 'MINIMUM',
+    })
+  })
+
+  it('refuses a Minimum log on a habit that cannot have one', () => {
+    const habit = store.createHabit(bread)
+    expect(() =>
+      store.setLog({
+        habitId: habit.id,
+        date: '2026-11-20',
+        value: { type: 'COUNT', count: 1, effort: 'MINIMUM' },
+      }),
+    ).toThrow(InvalidInputError)
+  })
+})
+
+describe('weekly reviews', () => {
+  const review = {
+    weekStart: '2026-11-23',
+    committed: 'Anki',
+    missedTwice: '',
+    needsChange: 'Sleep',
+  } as const
+
+  it('saves, replaces and lists reviews newest first', () => {
+    store.saveReview({ ...review, weekStart: '2026-11-16' })
+    store.saveReview(review)
+    store.saveReview({ ...review, committed: 'Anki and gym' })
+    expect(store.listReviews().map((r) => [r.weekStart, r.committed])).toEqual([
+      ['2026-11-23', 'Anki and gym'],
+      ['2026-11-16', 'Anki'],
+    ])
+  })
+
+  it('removes a review saved with no answers', () => {
+    store.saveReview(review)
+    store.saveReview({ ...review, committed: '', needsChange: ' ' })
+    expect(store.listReviews()).toEqual([])
+  })
+
+  it('exports reviews, and keeps them when replacing data without reviews', () => {
+    store.saveReview(review)
+    const exported = store.exportAll()
+    expect(exported.reviews).toEqual([review])
+    store.replaceAll([], [])
+    expect(store.listReviews()).toEqual([review])
+    store.replaceAll([], [], [])
+    expect(store.listReviews()).toEqual([])
+  })
+})

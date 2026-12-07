@@ -26,7 +26,7 @@ let testReminder: ReturnType<typeof vi.fn<() => void>>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tally-ipc-'))
-  prefs = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00' }
+  prefs = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00', missAlertEnabled: true }
   sources = new DataSources(dir, new SettingsStore(dir))
   const noDialogs = { chooseSavePath: async () => null, chooseOpenPath: async () => null }
   testReminder = vi.fn<() => void>()
@@ -75,6 +75,15 @@ describe('IPC handlers', () => {
       startDate: '2026-11-01',
     })
     expect(call(IpcChannel.habitsList)).toMatchObject([{ name: 'Series', target: { max: 2 } }])
+  })
+
+  it('saves and lists weekly reviews', () => {
+    const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' }
+    call(IpcChannel.reviewsSave, review)
+    expect(call(IpcChannel.reviewsList)).toEqual([review])
+    expect(() => call(IpcChannel.reviewsSave, { ...review, weekStart: '2026-11-24' })).toThrow(
+      InvalidInputError,
+    )
   })
 
   it('rejects malformed input before it reaches the database', () => {

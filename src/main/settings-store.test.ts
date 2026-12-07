@@ -18,7 +18,13 @@ describe('SettingsStore', () => {
 
   it('saves changes and reads them back after a restart', () => {
     new SettingsStore(dir).update({ showInMenuBar: false, reminderEnabled: true, reminderTime: '20:30' })
-    const expected = { demoMode: false, showInMenuBar: false, reminderEnabled: true, reminderTime: '20:30' }
+    const expected = {
+      demoMode: false,
+      showInMenuBar: false,
+      reminderEnabled: true,
+      reminderTime: '20:30',
+      missAlertEnabled: true,
+    }
     expect(new SettingsStore(dir).get()).toEqual(expected)
     expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).toEqual(expected)
   })

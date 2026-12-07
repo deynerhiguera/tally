@@ -8,6 +8,7 @@ import {
   parseHabitLog,
   parseIdList,
   parseLogValue,
+  parseWeeklyReview,
 } from './parse'
 
 const validInput = {
@@ -44,6 +45,17 @@ describe('parseHabitInput', () => {
     )
     expect(parseHabitInput({ ...validInput, description: '   ' })).not.toHaveProperty('description')
     expect(parseHabitInput({ ...validInput, description: null })).not.toHaveProperty('description')
+  })
+
+  it('accepts an optional trimmed minimum version on checks and goals, and drops an empty one', () => {
+    const check = { ...validInput, target: { type: 'DAILY_CHECK' } }
+    expect(parseHabitInput({ ...check, minimumVersion: ' 1 page ' }).minimumVersion).toBe('1 page')
+    expect(
+      parseHabitInput({ ...validInput, target: { type: 'WEEKLY_GOAL', min: 3 }, minimumVersion: '10 min' })
+        .minimumVersion,
+    ).toBe('10 min')
+    expect(parseHabitInput({ ...check, minimumVersion: '  ' })).not.toHaveProperty('minimumVersion')
+    expect(parseHabitInput({ ...check, minimumVersion: null })).not.toHaveProperty('minimumVersion')
   })
 
   it('accepts an optional area', () => {
@@ -94,6 +106,15 @@ describe('parseHabitInput', () => {
     ['an unknown area', { ...validInput, area: 'Health' }],
     ['a description that is too long', { ...validInput, description: 'x'.repeat(1001) }],
     ['a schedule that is not a list', { ...validInput, activeDays: 'MON' }],
+    [
+      'a minimum version that is not text',
+      { ...validInput, target: { type: 'DAILY_CHECK' }, minimumVersion: 1 },
+    ],
+    [
+      'a minimum version that is too long',
+      { ...validInput, target: { type: 'DAILY_CHECK' }, minimumVersion: 'x'.repeat(81) },
+    ],
+    ['a minimum version on a target time', { ...validInput, minimumVersion: '10 min' }],
     ['an unknown day', { ...validInput, activeDays: ['MON', 'Funday'] }],
     [
       'a per-day goal that is not an object',
@@ -137,8 +158,20 @@ describe('parseLogValue', () => {
     })
   })
 
+  it('keeps a Minimum effort and drops Full, the default', () => {
+    expect(parseLogValue({ type: 'CHECK', done: true, effort: 'MINIMUM', note: 'x' })).toEqual({
+      type: 'CHECK',
+      done: true,
+      note: 'x',
+      effort: 'MINIMUM',
+    })
+    expect(parseLogValue({ type: 'COUNT', count: 1, effort: 'FULL' })).toEqual({ type: 'COUNT', count: 1 })
+    expect(parseLogValue({ type: 'COUNT', count: 1, effort: null })).toEqual({ type: 'COUNT', count: 1 })
+  })
+
   it.each([
     'nope',
+    { type: 'CHECK', done: true, effort: 'HALF' },
     { type: 'CHECK', done: 'yes' },
     { type: 'COUNT', count: 1.5 },
     { type: 'COUNT', count: 1000 },
@@ -195,9 +228,32 @@ describe('parsePreferencesChange', () => {
       reminderTime: '21:30',
     })
     expect(() => parsePreferencesChange({ reminderTime: '9pm' })).toThrow('reminderTime must be HH:mm.')
+    expect(parsePreferencesChange({ missAlertEnabled: false })).toEqual({ missAlertEnabled: false })
+    expect(() => parsePreferencesChange({ missAlertEnabled: 'no' })).toThrow(InvalidInputError)
     expect(parsePreferencesChange({})).toEqual({})
     expect(() => parsePreferencesChange({ showInMenuBar: 'no' })).toThrow(InvalidInputError)
     expect(() => parsePreferencesChange({ demoMode: true })).toThrow('not a known preference')
     expect(() => parsePreferencesChange(null)).toThrow(InvalidInputError)
+  })
+})
+
+describe('parseWeeklyReview', () => {
+  it('trims answers and fills in missing ones', () => {
+    expect(parseWeeklyReview({ weekStart: '2026-11-23', committed: ' Anki ', missedTwice: null })).toEqual({
+      weekStart: '2026-11-23',
+      committed: 'Anki',
+      missedTwice: '',
+      needsChange: '',
+    })
+  })
+
+  it.each([
+    ['not an object', 'review'],
+    ['a bad date', { weekStart: 'monday' }],
+    ['a week not starting on Monday', { weekStart: '2026-11-24' }],
+    ['an answer that is not text', { weekStart: '2026-11-23', committed: 3 }],
+    ['an answer that is too long', { weekStart: '2026-11-23', needsChange: 'x'.repeat(2001) }],
+  ])('rejects %s', (_, value) => {
+    expect(() => parseWeeklyReview(value)).toThrow(InvalidInputError)
   })
 })

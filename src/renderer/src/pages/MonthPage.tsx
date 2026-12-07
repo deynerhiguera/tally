@@ -84,7 +84,10 @@ export function MonthPage() {
         const label = `${habit.name}, ${formatDayTitle(day.date)}: ${statusLabel(habit.target, status)}, ${describeValue(value)}`
         const disabled = status === 'future' || status === 'inactive'
         return (
-          <td key={day.date} className={`cell ${day.weekend ? 'weekend' : ''} cell-${status}`}>
+          <td
+            key={day.date}
+            className={`cell ${day.weekend ? 'weekend' : ''} cell-${status} ${value?.effort === 'MINIMUM' ? 'cell-minimum' : ''}`}
+          >
             <button
               type="button"
               aria-label={label}
@@ -199,6 +202,11 @@ export function MonthPage() {
           <li>
             <span className="swatch cell-tracked" /> Logged (trend only)
           </li>
+          {rows.some(({ habit }) => habit.minimumVersion !== undefined) && (
+            <li>
+              <span className="swatch cell-success cell-minimum" /> Minimum version
+            </li>
+          )}
         </ul>
       )}
     </section>

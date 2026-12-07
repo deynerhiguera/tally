@@ -45,6 +45,8 @@ export interface Preferences {
   /** Send a notification at `reminderTime` when habits are still open that day. */
   reminderEnabled: boolean
   reminderTime: TimeOfDay
+  /** Send a "never miss twice" notification at 06:00 for good habits missed yesterday. */
+  missAlertEnabled: boolean
 }
 
 export type ExportResult = { saved: false } | { saved: true; path: string }
@@ -54,7 +56,7 @@ export interface ImportPreview {
   fileName: string
   summary: BackupSummary
   /** What will be replaced. */
-  current: { habits: number; logs: number }
+  current: { habits: number; logs: number; reviews: number }
 }
 
 export interface ImportResult {
@@ -80,6 +82,8 @@ export const IpcChannel = {
   logsListForHabit: 'logs:list-for-habit',
   logsSet: 'logs:set',
   logsClear: 'logs:clear',
+  reviewsList: 'reviews:list',
+  reviewsSave: 'reviews:save',
   preferencesGet: 'preferences:get',
   preferencesUpdate: 'preferences:update',
   demoIsEnabled: 'demo:is-enabled',

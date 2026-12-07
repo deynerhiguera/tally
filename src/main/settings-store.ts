@@ -8,6 +8,8 @@ export interface Settings {
   showInMenuBar: boolean
   reminderEnabled: boolean
   reminderTime: TimeOfDay
+  /** Morning "never miss twice" notification for good habits missed yesterday. */
+  missAlertEnabled: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -15,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showInMenuBar: true,
   reminderEnabled: false,
   reminderTime: '21:00',
+  missAlertEnabled: true,
 }
 
 /**
@@ -49,7 +52,7 @@ export class SettingsStore {
       return { ...DEFAULT_SETTINGS }
     }
     const value = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
-    const bool = (key: 'demoMode' | 'showInMenuBar' | 'reminderEnabled') =>
+    const bool = (key: 'demoMode' | 'showInMenuBar' | 'reminderEnabled' | 'missAlertEnabled') =>
       typeof value[key] === 'boolean' ? (value[key] as boolean) : DEFAULT_SETTINGS[key]
     const time = value['reminderTime']
     return {
@@ -57,6 +60,7 @@ export class SettingsStore {
       showInMenuBar: bool('showInMenuBar'),
       reminderEnabled: bool('reminderEnabled'),
       reminderTime: typeof time === 'string' && isTimeOfDay(time) ? time : DEFAULT_SETTINGS.reminderTime,
+      missAlertEnabled: bool('missAlertEnabled'),
     }
   }
 }

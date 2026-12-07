@@ -176,4 +176,91 @@ describe('TodayPage', () => {
     renderApp('/')
     expect(await screen.findByText('No habits to log on this day.')).toBeInTheDocument()
   })
+
+  it('logs a habit as Minimum or Full when it has a minimum version', async () => {
+    const reading: Habit = {
+      ...base,
+      id: 'read',
+      name: 'Read',
+      target: { type: 'DAILY_CHECK' },
+      minimumVersion: '1 page',
+    }
+    const repository = createMemoryRepository({ habits: [reading] })
+    renderApp('/', repository)
+    expect(await screen.findByText('Minimum: 1 page')).toBeInTheDocument()
+    const effort = screen.getByRole('group', { name: 'Read effort' })
+
+    await userEvent.click(within(effort).getByRole('button', { name: 'Minimum' }))
+    expect(await within(row('Read')).findByText('Done')).toBeInTheDocument()
+    expect((await repository.logs.listForHabit('read'))[0]?.value).toEqual({
+      type: 'CHECK',
+      done: true,
+      effort: 'MINIMUM',
+    })
+
+    await userEvent.click(within(effort).getByRole('button', { name: 'Full' }))
+    expect(await within(effort).findByRole('button', { name: 'Full', pressed: true })).toBeInTheDocument()
+    expect((await repository.logs.listForHabit('read'))[0]?.value).toEqual({ type: 'CHECK', done: true })
+  })
+
+  it('keeps Minimum when a goal count changes, and needs a count first', async () => {
+    const gym: Habit = {
+      ...base,
+      id: 'gym',
+      name: 'Gym',
+      target: { type: 'WEEKLY_GOAL', min: 3 },
+      minimumVersion: '15 min',
+    }
+    const repository = createMemoryRepository({ habits: [gym, ...habits] })
+    renderApp('/', repository)
+    const effort = await screen.findByRole('group', { name: 'Gym effort' })
+    expect(within(effort).getByRole('button', { name: 'Minimum' })).toBeDisabled()
+    // Habits without a minimum version have no switch.
+    expect(screen.queryByRole('group', { name: 'Anki effort' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Gym' }))
+    await userEvent.click(await within(effort).findByRole('button', { name: 'Minimum' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Gym' }))
+    expect(await screen.findByLabelText('Gym count')).toHaveTextContent('2')
+    expect((await repository.logs.listForHabit('gym'))[0]?.value).toEqual({
+      type: 'COUNT',
+      count: 2,
+      effort: 'MINIMUM',
+    })
+  })
+
+  it('highlights habits missed once, missed twice, or behind this week', async () => {
+    const start = { kind: 'BUILD', startDate: '2026-11-20' } as const
+    const once: Habit = { ...start, id: 'once', name: 'Once', target: { type: 'DAILY_CHECK' } }
+    const twice: Habit = { ...start, id: 'twice', name: 'Twice', target: { type: 'DAILY_CHECK' } }
+    const fine: Habit = { ...start, id: 'fine', name: 'Fine', target: { type: 'DAILY_CHECK' } }
+    const gym: Habit = { ...start, id: 'gym', name: 'Gym', target: { type: 'WEEKLY_GOAL', min: 3 } }
+    const logs: HabitLog[] = [
+      { habitId: 'once', date: '2026-11-25', value: { type: 'CHECK', done: true } },
+      { habitId: 'twice', date: '2026-11-24', value: { type: 'CHECK', done: true } },
+      { habitId: 'fine', date: '2026-11-26', value: { type: 'CHECK', done: true } },
+    ]
+    renderApp('/', createMemoryRepository({ habits: [once, twice, fine, gym], logs }))
+
+    await screen.findByText('Once', { selector: '.habit-name' })
+    expect(within(row('Once')).getByText("Don't miss twice")).toBeInTheDocument()
+    expect(within(row('Twice')).getByText('Missed twice')).toBeInTheDocument()
+    expect(row('Twice')).toHaveClass('row-missed-twice')
+    expect(within(row('Gym')).getByText('Behind this week')).toBeInTheDocument()
+    expect(row('Fine')).not.toHaveClass('row-missed-once')
+    expect(within(row('Fine')).queryByText(/miss/i)).not.toBeInTheDocument()
+  })
+
+  it('shows no miss highlights on a past day', async () => {
+    const twice: Habit = {
+      kind: 'BUILD',
+      startDate: '2026-11-20',
+      id: 'twice',
+      name: 'Twice',
+      target: { type: 'DAILY_CHECK' },
+    }
+    renderApp('/?date=2026-11-26', createMemoryRepository({ habits: [twice] }))
+    expect(await screen.findByText('Twice', { selector: '.habit-name' })).toBeInTheDocument()
+    expect(screen.queryByText('Missed twice')).not.toBeInTheDocument()
+  })
 })

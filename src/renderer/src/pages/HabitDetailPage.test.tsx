@@ -170,4 +170,42 @@ describe('HabitDetailPage', () => {
     renderApp('/habits/ghost')
     expect(await screen.findByRole('heading', { name: 'Habit not found' })).toBeInTheDocument()
   })
+
+  it('shows the minimum version and full vs minimum days', async () => {
+    const habit: Habit = {
+      ...base,
+      id: 'read',
+      name: 'Read',
+      target: { type: 'DAILY_CHECK' },
+      minimumVersion: '1 page',
+    }
+    const logs = [
+      log('read', '2026-11-24', done),
+      log('read', '2026-11-25', { ...done, effort: 'MINIMUM' }),
+      log('read', '2026-11-26', done),
+    ]
+    renderApp('/habits/read', createMemoryRepository({ habits: [habit], logs }))
+    expect(await screen.findByText('1 page')).toBeInTheDocument()
+    expect(stat('Full vs minimum')).toHaveTextContent('2 / 1')
+    const history = within(screen.getByRole('region', { name: 'Recent days' }))
+    expect(history.getByRole('link', { name: 'Wednesday, November 25' }).closest('li')).toHaveTextContent(
+      'done, minimum',
+    )
+  })
+
+  it('has no full vs minimum stat for habits that never used a minimum', async () => {
+    const habit: Habit = { ...base, id: 'anki', name: 'Anki', target: { type: 'DAILY_CHECK' } }
+    renderApp('/habits/anki', createMemoryRepository({ habits: [habit] }))
+    expect(await screen.findByRole('heading', { name: 'Anki' })).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Statistics')).queryByText('Full vs minimum')).not.toBeInTheDocument()
+  })
+
+  it('counts comebacks after a single miss', async () => {
+    const habit: Habit = { ...base, id: 'anki', name: 'Anki', target: { type: 'DAILY_CHECK' } }
+    // 20 ✓, 21 ✗, 22 ✓ (comeback), 23 ✗, 24 ✗, 25 ✓ (not a comeback), 26 ✓.
+    const logs = ['2026-11-20', '2026-11-22', '2026-11-25', '2026-11-26'].map((d) => log('anki', d, done))
+    renderApp('/habits/anki', createMemoryRepository({ habits: [habit], logs }))
+    expect(await screen.findByRole('heading', { name: 'Anki' })).toBeInTheDocument()
+    expect(stat('Comebacks')).toHaveTextContent('1done the day after a single miss')
+  })
 })

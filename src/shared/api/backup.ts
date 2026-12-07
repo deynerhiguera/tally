@@ -1,6 +1,14 @@
 import type { IsoDate } from '../domain/date'
 import { validateLogValue, type Habit, type HabitLog } from '../domain/habit'
-import { InvalidInputError, parseDate, parseHabitInput, parseHabitLog, parseId } from './parse'
+import type { WeeklyReview } from '../domain/review'
+import {
+  InvalidInputError,
+  parseDate,
+  parseHabitInput,
+  parseHabitLog,
+  parseId,
+  parseWeeklyReview,
+} from './parse'
 
 /**
  * Version of the backup file format. Bump it when the shape changes and teach
@@ -12,9 +20,11 @@ import { InvalidInputError, parseDate, parseHabitInput, parseHabitLog, parseId }
  * - 3: optional `activeDays` on habits and `goalByDay` on target-time targets (schedules).
  * - 4: optional `description` on habits.
  * - 5: optional `area` on habits.
+ * - 6: optional `minimumVersion` on habits, `effort: 'MINIMUM'` on check and count logs, and a
+ *   `reviews` list (weekly reviews). A file without `reviews` keeps the reviews already saved.
  * Each version only adds optional fields, so older files import unchanged.
  */
-export const BACKUP_SCHEMA_VERSION = 5
+export const BACKUP_SCHEMA_VERSION = 6
 
 /** A complete copy of the user's data. Habits are listed in display order. */
 export interface Backup {
@@ -23,6 +33,8 @@ export interface Backup {
   exportedAt: string
   habits: Habit[]
   logs: HabitLog[]
+  /** Weekly reviews. Absent in files from before version 6: importing them keeps the saved reviews. */
+  reviews?: WeeklyReview[]
 }
 
 export interface BackupSummary {
@@ -33,10 +45,24 @@ export interface BackupSummary {
   /** First and last logged day, or null when there are no logs. */
   firstDate: IsoDate | null
   lastDate: IsoDate | null
+  /** Weekly reviews in the file, or null when the file has none (older format): saved reviews are kept. */
+  reviews: number | null
 }
 
-export function createBackup(habits: Habit[], logs: HabitLog[], now: Date = new Date()): Backup {
-  return { app: 'tally', schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: now.toISOString(), habits, logs }
+export function createBackup(
+  habits: Habit[],
+  logs: HabitLog[],
+  now: Date = new Date(),
+  reviews: WeeklyReview[] = [],
+): Backup {
+  return {
+    app: 'tally',
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: now.toISOString(),
+    habits,
+    logs,
+    reviews,
+  }
 }
 
 export function summarizeBackup(backup: Backup): BackupSummary {
@@ -48,6 +74,7 @@ export function summarizeBackup(backup: Backup): BackupSummary {
     logs: backup.logs.length,
     firstDate: dates[0] ?? null,
     lastDate: dates.at(-1) ?? null,
+    reviews: backup.reviews?.length ?? null,
   }
 }
 
@@ -116,5 +143,22 @@ export function parseBackup(value: unknown): Backup {
     return log
   })
 
-  return { app: 'tally', schemaVersion: version, exportedAt, habits, logs }
+  const parsed: Backup = { app: 'tally', schemaVersion: version, exportedAt, habits, logs }
+  const reviews = value['reviews']
+  if (reviews !== undefined) {
+    if (!Array.isArray(reviews)) fail('The backup review list is not a list.')
+    const weeks = new Set<string>()
+    parsed.reviews = reviews.map((raw: unknown, i: number) => {
+      let review: WeeklyReview
+      try {
+        review = parseWeeklyReview(raw)
+      } catch (error) {
+        fail(`Review ${i + 1}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      if (weeks.has(review.weekStart)) fail(`Review ${i + 1} repeats a week that is already in the backup.`)
+      weeks.add(review.weekStart)
+      return review
+    })
+  }
+  return parsed
 }

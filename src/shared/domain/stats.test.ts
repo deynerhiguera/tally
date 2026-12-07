@@ -4,6 +4,7 @@ import {
   averageMinutesFromGoal,
   bestStreak,
   currentStreak,
+  effortBreakdown,
   scaleTrend,
   streakUnit,
   successRate,
@@ -243,5 +244,22 @@ describe('monthly goal stats (counted in months)', () => {
       rate: 2 / 3,
       unit: 'month',
     })
+  })
+})
+
+describe('effortBreakdown', () => {
+  it('splits done days into full and minimum, inside the range only', () => {
+    const logs = makeLogs({
+      '2026-11-20': check(),
+      '2026-11-21': { type: 'CHECK', done: true, effort: 'MINIMUM' },
+      '2026-11-22': check(false),
+      '2026-11-23': { type: 'COUNT', count: 2, effort: 'MINIMUM' },
+      '2026-11-24': count(0),
+      '2026-11-25': count(1),
+      '2026-11-26': { type: 'TIME', time: '05:00' },
+      '2026-12-01': check(),
+    })
+    expect(effortBreakdown(logs, '2026-11-20', '2026-11-30')).toEqual({ full: 2, minimum: 2 })
+    expect(effortBreakdown(logs, '2026-12-02', '2026-12-31')).toEqual({ full: 0, minimum: 0 })
   })
 })

@@ -20,6 +20,7 @@ export function SettingsPage() {
         <h1>Settings</h1>
       </header>
       <ReminderSection {...preferences} />
+      <MissAlertSection {...preferences} />
       <MenuBarSection {...preferences} />
       <DemoSection />
       <BackupSection />
@@ -133,6 +134,33 @@ function ReminderSection({ prefs, error, update }: PreferencesState) {
           {error}
         </p>
       )}
+    </section>
+  )
+}
+
+function MissAlertSection({ prefs, update }: PreferencesState) {
+  return (
+    <section className="panel" aria-label="Never miss twice">
+      <div className="toggle-row">
+        <div>
+          <h2>Never miss twice</h2>
+          <p className="muted">
+            At 6:00 in the morning, one notification lists the daily checks you missed yesterday, the weekly
+            or monthly goals you just missed, and weekly goals that are behind from Thursday on. Limits are
+            left out.
+          </p>
+        </div>
+        <label className="switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={prefs?.missAlertEnabled === true}
+            disabled={prefs === null}
+            onChange={(e) => void update({ missAlertEnabled: e.target.checked })}
+          />
+          <span>Morning alert</span>
+        </label>
+      </div>
     </section>
   )
 }
@@ -299,9 +327,14 @@ function BackupSection() {
               `, from ${formatShortDate(summary.firstDate)} to ${formatShortDate(summary.lastDate)}`}
             .
           </p>
+          {summary.reviews !== null && <p>It also has {plural(summary.reviews, 'weekly review')}.</p>}
           <p className="warning">
             Importing replaces all current data ({plural(preview.current.habits, 'habit')} and{' '}
-            {plural(preview.current.logs, 'log')}). A copy of the current data is saved first.
+            {plural(preview.current.logs, 'log')}
+            {summary.reviews === null
+              ? `; your ${plural(preview.current.reviews, 'weekly review')} stay, since this file has none`
+              : ` and ${plural(preview.current.reviews, 'weekly review')}`}
+            ). A copy of the current data is saved first.
           </p>
           <div className="button-row">
             <button type="button" onClick={() => void cancelImport()} disabled={busy}>

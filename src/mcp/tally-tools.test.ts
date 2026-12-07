@@ -189,6 +189,151 @@ describe('logging', () => {
   })
 })
 
+describe('never miss twice', () => {
+  it('lists runs of misses, comebacks and what needs attention today', () => {
+    const result = call('tally_get_missed_twice')
+    expect(result).toMatchObject({ from: '2026-10-29', to: '2026-11-27' })
+    expect(result.missedTwice).toEqual(
+      expect.arrayContaining([
+        {
+          habit: 'Anki review',
+          id: expect.any(String),
+          unit: 'day',
+          runs: [{ start: '2026-11-01', end: '2026-11-24', misses: 24 }],
+          comebacks: 0,
+        },
+        expect.objectContaining({
+          habit: 'Basketball',
+          unit: 'week',
+          runs: [{ start: '2026-11-01', end: '2026-11-22', misses: 4 }],
+        }),
+      ]),
+    )
+    expect(result.missedTwice.map((entry: { habit: string }) => entry.habit)).not.toContain('Sweets')
+    expect(result.comebacks.map((entry: { habit: string }) => entry.habit)).not.toContain('Stress')
+    expect(result.needsAttentionToday).toEqual(
+      expect.arrayContaining([
+        { habit: 'Basketball', state: 'behind' },
+        { habit: 'Wake up', state: 'missed-twice' },
+      ]),
+    )
+    expect(result.needsAttentionToday.map((entry: { habit: string }) => entry.habit)).not.toContain(
+      'Anki review',
+    )
+  })
+
+  it('counts comebacks in the range', () => {
+    call('tally_log', { habit: 'Wake up', date: '2026-11-24', time: '05:00' })
+    call('tally_log', { habit: 'Wake up', date: '2026-11-26', time: '05:00' })
+    const result = call('tally_get_missed_twice', { from: '2026-11-25', to: '2026-11-27' })
+    expect(result.comebacks).toContainEqual({ habit: 'Wake up', unit: 'day', count: 1 })
+    expect(result.needsAttentionToday).not.toContainEqual(expect.objectContaining({ habit: 'Wake up' }))
+  })
+
+  it('validates the range', () => {
+    expect(call('tally_get_missed_twice', { from: '2026-11-27', to: '2026-11-01' }).error).toMatch(
+      'from must be',
+    )
+    expect(call('tally_get_missed_twice', { from: '2025-01-01', to: '2026-11-01' }).error).toMatch('366')
+  })
+})
+
+describe('weekly reviews', () => {
+  it('saves a review for the week of any date, merging answers', () => {
+    expect(call('tally_save_review', { committed: 'Anki every day' })).toMatchObject({
+      saved: { weekStart: '2026-11-23', committed: 'Anki every day', missedTwice: '', needsChange: '' },
+    })
+    expect(call('tally_save_review', { week: '2026-11-25', needsChange: ' Earlier nights ' }).saved).toEqual({
+      weekStart: '2026-11-23',
+      committed: 'Anki every day',
+      missedTwice: '',
+      needsChange: 'Earlier nights',
+    })
+    call('tally_save_review', { week: '2026-11-16', missedTwice: 'Basketball' })
+    expect(call('tally_save_review', { week: '2026-11-30', committed: 'x' }).error).toMatch(
+      'this week or past',
+    )
+  })
+
+  it('lists reviews newest first with the stats of each week', () => {
+    call('tally_save_review', { week: '2026-11-16', committed: 'Start' })
+    call('tally_save_review', { committed: 'Anki every day' })
+    const { reviews } = call('tally_get_reviews')
+    expect(reviews.map((review: { weekStart: string }) => review.weekStart)).toEqual([
+      '2026-11-23',
+      '2026-11-16',
+    ])
+    expect(reviews[0]).toMatchObject({ weekEnd: '2026-11-29', committed: 'Anki every day' })
+    expect(reviews[0].stats).toContainEqual(
+      expect.objectContaining({
+        habit: 'Anki review',
+        unit: 'day',
+        successes: 2,
+        missedTwice: true,
+        fullVsMinimum: { full: 2, minimum: 0 },
+      }),
+    )
+    expect(reviews[0].stats).toContainEqual(expect.objectContaining({ habit: 'Basketball', weekTotal: 0 }))
+    expect(call('tally_get_reviews', { limit: 1 }).reviews).toHaveLength(1)
+    expect(call('tally_get_reviews', { from: '2026-11-23' }).reviews).toHaveLength(1)
+    expect(call('tally_get_reviews', { to: '2026-11-22' }).reviews).toHaveLength(1)
+  })
+
+  it('deletes a review when every answer is cleared', () => {
+    call('tally_save_review', { committed: 'Anki' })
+    expect(call('tally_save_review', { committed: '' })).toMatchObject({
+      weekStart: '2026-11-23',
+      deleted: true,
+    })
+    expect(call('tally_get_reviews').reviews).toEqual([])
+  })
+})
+
+describe('minimum version', () => {
+  it('sets a minimum version and returns it from the habit tools', () => {
+    const updated = call('tally_update_habit', { habit: 'Anki', minimumVersion: '10 cards' })
+    expect(updated.updated.minimumVersion).toBe('10 cards')
+    expect(call('tally_list_habits').habits[0]).toMatchObject({
+      name: 'Anki review',
+      minimumVersion: '10 cards',
+    })
+    expect(call('tally_get_day').habits[0]).toMatchObject({ minimumVersion: '10 cards' })
+    const created = call('tally_create_habit', {
+      name: 'Read',
+      target: { type: 'DAILY_CHECK' },
+      minimumVersion: '1 page',
+    })
+    expect(created.created.minimumVersion).toBe('1 page')
+    expect(
+      call('tally_update_habit', { habit: 'Anki', minimumVersion: null }).updated.minimumVersion,
+    ).toBeUndefined()
+    expect(call('tally_update_habit', { habit: 'Sweets', minimumVersion: '1' }).error).toMatch(
+      'minimum version',
+    )
+  })
+
+  it('logs full or minimum, and splits them in the stats', () => {
+    expect(call('tally_log', { habit: 'Anki', effort: 'minimum' })).toMatchObject({
+      status: 'success',
+      logged: { type: 'CHECK', done: true, effort: 'MINIMUM' },
+    })
+    expect(call('tally_log', { habit: 'Basketball', count: 1, effort: 'full' }).logged).toEqual({
+      type: 'COUNT',
+      count: 1,
+    })
+    expect(call('tally_get_habit_stats', { habit: 'Anki' }).fullVsMinimumLast30Days).toEqual({
+      full: 2,
+      minimum: 1,
+    })
+    expect(call('tally_get_habit_stats', { habit: 'Sweets' })).not.toHaveProperty('fullVsMinimumLast30Days')
+  })
+
+  it('refuses minimum on habits that cannot have one, and on an undone check', () => {
+    expect(call('tally_log', { habit: 'Sweets', count: 1, effort: 'minimum' }).error).toMatch('minimum')
+    expect(call('tally_log', { habit: 'Anki', done: false, effort: 'minimum' }).error).toMatch('Minimum')
+  })
+})
+
 describe('managing habits', () => {
   it('creates a habit with a sensible kind and start date', () => {
     const limit = call('tally_create_habit', { name: 'TV', target: { type: 'DAILY_LIMIT', max: 1 } })

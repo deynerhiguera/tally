@@ -1,15 +1,19 @@
 import type { IsoDate } from '../domain/date'
 import { validateLogValue, type Habit, type HabitLog } from '../domain/habit'
+import { isEmptyReview, type WeeklyReview } from '../domain/review'
 import type { HabitInput, HabitRepository } from './habit-repository'
-import { InvalidInputError, parseHabitInput, parseHabitLog } from './parse'
+import { InvalidInputError, parseHabitInput, parseHabitLog, parseWeeklyReview } from './parse'
 
 /**
  * In-memory `HabitRepository` with the same rules as the SQLite store.
  * Used by UI tests today; a browser build could use it as a starting point.
  */
-export function createMemoryRepository(seed: { habits?: Habit[]; logs?: HabitLog[] } = {}): HabitRepository {
+export function createMemoryRepository(
+  seed: { habits?: Habit[]; logs?: HabitLog[]; reviews?: WeeklyReview[] } = {},
+): HabitRepository {
   let habits: Habit[] = structuredClone(seed.habits ?? [])
   let logs: HabitLog[] = structuredClone(seed.logs ?? [])
+  let reviews: WeeklyReview[] = structuredClone(seed.reviews ?? [])
   let nextId = habits.length + 1
 
   const copy = <T>(value: T): Promise<T> => Promise.resolve(structuredClone(value))
@@ -72,6 +76,14 @@ export function createMemoryRepository(seed: { habits?: Habit[]; logs?: HabitLog
       },
       async clear(habitId, date) {
         logs = logs.filter((log) => !(log.habitId === habitId && log.date === date))
+      },
+    },
+    reviews: {
+      list: () => copy([...reviews].sort((a, b) => b.weekStart.localeCompare(a.weekStart))),
+      async save(input) {
+        const review = parseWeeklyReview(input)
+        reviews = reviews.filter((r) => r.weekStart !== review.weekStart)
+        if (!isEmptyReview(review)) reviews.push(review)
       },
     },
   }

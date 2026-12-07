@@ -50,9 +50,16 @@ Habits can apply on some weekdays only (a morning ritual Mon–Fri), and time go
 
 Each habit can also have an **area** (English, Career, Athlete, Brand, University, Life or Spirit), which groups Today and the Month grid, and a **description**, for example the rules you're practicing. Any log can carry a short **note**, like the type of gym session.
 
+Daily checks, weekly goals and monthly goals can have a **minimum version**, the smallest version that still counts ("5 cards", "15 minutes"). When you log, pick **Full** or **Minimum**. Both keep the streak, and the habit's page shows how many days were full and how many were minimum.
+
+**Never miss twice.** Missing once is an accident, missing twice starts a new habit. Today flags habits you missed last time ("Don't miss twice"), habits you missed twice in a row, and weekly goals that are behind from Thursday on (below 3/7 of the goal, or no longer reachable). Each habit's page counts its **comebacks**: the times you did it right after a single miss.
+
+**Weekly review.** The **Review** screen shows how each habit did that week and asks three questions: _What did I commit to? What did I miss twice? What needs to change?_ Reviews are saved per week, with a history of past ones.
+
 It also has:
 
 - **A daily reminder** notification at a time you choose, only when habits are still open. Clicking it opens Today.
+- **A morning "never miss twice" alert** at 6:00: one notification for the daily checks you missed yesterday, the weekly or monthly goals you just missed, and weekly goals behind pace. Limits are left out. You can turn it off in Settings.
 - **A menu bar icon** with today's progress (like `3/7`). Click it to see each habit's status and open Tally. You can turn it off in Settings.
 - **Light and dark mode** that follow macOS.
 - **Demo mode** for recording videos without showing your data.
@@ -114,7 +121,7 @@ You only need to do this once per install.
 ## Your data
 
 - **Where it lives:** `~/Library/Application Support/Tally/tally.db`, a single SQLite file outside the app. It survives updates and reinstalls.
-- **Backups:** open **Settings → Backup** to export everything to a JSON file, for example in iCloud Drive. To restore, choose **Import backup…**. Tally shows what the file contains before anything changes. If you confirm, it saves a copy of your current data to `~/Library/Application Support/Tally/backups/` first.
+- **Backups:** open **Settings → Backup** to export everything to a JSON file, for example in iCloud Drive. To restore, choose **Import backup…**. Tally shows what the file contains before anything changes. If you confirm, it saves a copy of your current data to `~/Library/Application Support/Tally/backups/` first. Backups include weekly reviews; importing an older backup without reviews keeps the reviews you have.
 - **Demo mode:** **Settings → Demo mode** swaps in example habits with 90 days of history, so you can record or take screenshots without showing your own data.
   - Your real data isn't shown or changed while it's on.
   - The demo data resets each time you turn it on.
@@ -149,7 +156,7 @@ claude mcp add --scope user tally -e ELECTRON_RUN_AS_NODE=1 -- \
 }
 ```
 
-Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs` (read), `tally_log`, `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits).
+Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs`, `tally_get_missed_twice` (read), `tally_log` (with `effort: full | minimum`), `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits), `tally_save_review`, `tally_get_reviews` (weekly reviews).
 
 ## Development
 
@@ -193,6 +200,7 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Menu bar icon with today's progress
 - [x] Daily reminder notification
 - [x] Final app icon ([Post-MVP](https://github.com/deynerhiguera/tally/milestone/2))
+- [x] Minimum versions, "never miss twice" and the weekly review
 
 ## License
 

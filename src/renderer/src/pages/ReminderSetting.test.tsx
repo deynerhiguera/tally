@@ -9,6 +9,7 @@ function preferencesApi(initial: Partial<Preferences> = {}): TallyApi['preferenc
     showInMenuBar: true,
     reminderEnabled: false,
     reminderTime: '21:00',
+    missAlertEnabled: true,
     ...initial,
   }
   return {
@@ -54,5 +55,14 @@ describe('Settings: daily reminder', () => {
     await userEvent.click(await (await section()).findByRole('button', { name: 'Send test notification' }))
     expect(reminder.test).toHaveBeenCalled()
     expect(await screen.findByText(/System Settings → Notifications/)).toBeInTheDocument()
+  })
+
+  it('turns the morning "never miss twice" alert off and on', async () => {
+    const preferences = preferencesApi()
+    renderApp('/settings', createMemoryRepository(), { preferences })
+    const section = within(await screen.findByRole('region', { name: 'Never miss twice' }))
+    await userEvent.click(await section.findByRole('switch', { name: 'Morning alert', checked: true }))
+    expect(preferences.update).toHaveBeenCalledWith({ missAlertEnabled: false })
+    expect(await section.findByRole('switch', { name: 'Morning alert', checked: false })).toBeInTheDocument()
   })
 })
