@@ -112,7 +112,7 @@ describe('MonthPage', () => {
       within(table)
         .getAllByRole('columnheader', { name: /^(English|Spirit)$/ })
         .map((h) => h.textContent),
-    ).toEqual(['English', 'Spirit'])
+    ).toEqual(['Spirit', 'English'])
   })
 
   it('shows February with 28 days', async () => {
