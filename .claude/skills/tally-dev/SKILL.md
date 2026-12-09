@@ -171,7 +171,7 @@ Scoring is decided by the **target type**, not the kind. The kind (`BUILD` / `BR
 
 **Schedules.** A habit can have `activeDays` (e.g. `['MON','TUE','WED','THU','FRI']`; absent = every day, and a full week is normalized away). `isActiveOn` includes the schedule, so days off are `inactive`: hidden on Today and in the menu bar, blank in the Month grid, left out of rates, and **skipped** (not broken) by streaks. Target-time habits can have `goalByDay` (e.g. `{ FRI: '23:30', SAT: '23:30' }`); always score times with `goalOn(target, date)`, never `target.goal` directly.
 
-A habit can have an optional `area` (`AREAS`: ENGLISH, CAREER, ATHLETE, BRAND, UNIVERSITY, LIFE, SPIRIT). Today and Month group habits with `withAreaHeadings` (`lib/areas.ts`): area order, habits without an area last under "Other", and no headings at all when no habit has an area.
+A habit can have an optional `area` (`AREAS`, in display order: SPIRIT, ENGLISH, LIFE, ATHLETE, BRAND, CAREER, UNIVERSITY). Today and Month group habits with `withAreaHeadings` (`lib/areas.ts`): area order, habits without an area last under "Other", and no headings at all when no habit has an area.
 
 A habit can have an optional `description` (≤ `MAX_DESCRIPTION_LENGTH` = 1000 characters, trimmed, line breaks kept). It's edited in the form and shown above the stats on the habit's page (`white-space: pre-wrap`).
 

@@ -48,7 +48,7 @@ Each habit uses one of six targets:
 
 Habits can apply on some weekdays only (a morning ritual Mon–Fri), and time goals can differ per day (in bed by 22:00, by 23:30 on Friday and Saturday). Days off are skipped, not counted as misses.
 
-Each habit can also have an **area** (English, Career, Athlete, Brand, University, Life or Spirit), which groups Today and the Month grid, and a **description**, for example the rules you're practicing. Any log can carry a short **note**, like the type of gym session.
+Each habit can also have an **area** (Spirit, English, Life, Athlete, Brand, Career or University), which groups Today and the Month grid in that order, and a **description**, for example the rules you're practicing. Any log can carry a short **note**, like the type of gym session.
 
 Daily checks, weekly goals and monthly goals can have a **minimum version**, the smallest version that still counts ("5 cards", "15 minutes"). When you log, pick **Full** or **Minimum**. Both keep the streak, and the habit's page shows how many days were full and how many were minimum.
 
