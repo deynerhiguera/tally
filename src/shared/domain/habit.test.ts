@@ -142,7 +142,7 @@ describe('schedules', () => {
 
 describe('areas', () => {
   it('lists the areas in display order and recognizes them', () => {
-    expect(AREAS[0]).toBe('ENGLISH')
+    expect(AREAS).toEqual(['SPIRIT', 'ENGLISH', 'LIFE', 'ATHLETE', 'BRAND', 'CAREER', 'UNIVERSITY'])
     expect(isArea('SPIRIT')).toBe(true)
     expect(isArea('Spirit')).toBe(false)
     expect(isArea(undefined)).toBe(false)

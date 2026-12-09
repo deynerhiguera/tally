@@ -2,7 +2,7 @@ import { isWeekday, weekdayOf, WEEKDAYS, type IsoDate, type Weekday } from './da
 import { isTimeOfDay, type TimeOfDay } from './time'
 
 /** Life areas used to group habits on Today and in the Month grid, in display order. */
-export const AREAS = ['ENGLISH', 'CAREER', 'ATHLETE', 'BRAND', 'UNIVERSITY', 'LIFE', 'SPIRIT'] as const
+export const AREAS = ['SPIRIT', 'ENGLISH', 'LIFE', 'ATHLETE', 'BRAND', 'CAREER', 'UNIVERSITY'] as const
 export type Area = (typeof AREAS)[number]
 
 export function isArea(value: unknown): value is Area {

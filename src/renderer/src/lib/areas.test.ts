@@ -25,13 +25,13 @@ describe('withAreaHeadings', () => {
       'heading' in entry ? `# ${entry.heading}` : entry.item.name,
     )
     expect(flat).toEqual([
+      '# Spirit',
+      'Ritual',
       '# English',
       'Anki',
       'Speaking',
       '# Life',
       'TV',
-      '# Spirit',
-      'Ritual',
       '# Other',
       'No area',
     ])
