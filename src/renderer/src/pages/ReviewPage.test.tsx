@@ -21,7 +21,8 @@ const habits: Habit[] = [
     startDate: '2026-11-20',
     minimumVersion: '5 cards',
   },
-  { id: 'gym', name: 'Gym', kind: 'BUILD', target: { type: 'WEEKLY_GOAL', min: 3 }, startDate: '2026-11-20' },
+  // Starts on a Monday, so its first week is a full week and can be missed.
+  { id: 'gym', name: 'Gym', kind: 'BUILD', target: { type: 'WEEKLY_GOAL', min: 3 }, startDate: '2026-11-16' },
   { id: 'mood', name: 'Mood', kind: 'BUILD', target: { type: 'DAILY_SCALE' }, startDate: '2026-11-20' },
 ]
 const done = (date: string, minimum = false): HabitLog =>

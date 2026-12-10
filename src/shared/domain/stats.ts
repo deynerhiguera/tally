@@ -71,28 +71,35 @@ export function lastScoredDay(habit: Habit, today: IsoDate): IsoDate {
 }
 
 /**
+ * Periods that neither add to nor break a streak: still open (today, this week), a day off, or a
+ * partial week or month the habit didn't fully cover.
+ */
+function isSkipped(status: DayStatus): boolean {
+  return status === 'pending' || status === 'inactive' || status === 'partial'
+}
+
+/**
  * Consecutive successful periods (days, weeks or months) ending now. A pending
- * current period is skipped, so the streak stays alive until it is over. Scale habits
+ * current period is skipped, so the streak stays alive until it is over (see `isSkipped`). Scale habits
  * without a rule have no streak (0).
  */
 export function currentStreak(habit: Habit, logs: LogIndex, today: IsoDate): number {
   const statuses = periodStatuses(habit, logs, habit.startDate, lastScoredDay(habit, today), today)
   let streak = 0
   for (const status of statuses.reverse()) {
-    // Today still open, or a day off in the schedule: neither adds to nor breaks the streak.
-    if (status === 'pending' || status === 'inactive') continue
+    if (isSkipped(status)) continue
     if (status !== 'success') break
     streak++
   }
   return streak
 }
 
-/** Longest run of successful periods since the start date. A pending period neither adds nor breaks. */
+/** Longest run of successful periods since the start date. A skipped period neither adds nor breaks. */
 export function bestStreak(habit: Habit, logs: LogIndex, today: IsoDate): number {
   let best = 0
   let run = 0
   for (const status of periodStatuses(habit, logs, habit.startDate, lastScoredDay(habit, today), today)) {
-    if (status === 'pending' || status === 'inactive') continue
+    if (isSkipped(status)) continue
     run = status === 'success' ? run + 1 : 0
     best = Math.max(best, run)
   }
@@ -101,7 +108,7 @@ export function bestStreak(habit: Habit, logs: LogIndex, today: IsoDate): number
 
 export interface SuccessRate {
   successes: number
-  /** Periods that were decided: successes plus failures. Pending, inactive and future ones are left out. */
+  /** Periods that were decided: successes plus failures. Pending, partial, inactive and future ones are left out. */
   scored: number
   /** successes / scored, from 0 to 1. `null` when nothing was scored. */
   rate: number | null

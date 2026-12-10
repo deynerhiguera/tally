@@ -28,6 +28,7 @@ const MARK: Record<DayStatus, string> = {
   success: '✓',
   fail: '✗',
   pending: '○',
+  partial: ' ',
   tracked: '•',
   untracked: '○',
   inactive: ' ',

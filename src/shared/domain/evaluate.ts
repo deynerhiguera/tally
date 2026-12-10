@@ -7,10 +7,13 @@ import { isOnTime } from './time'
  * - `success` / `fail`: the day counts toward streaks and the success rate.
  * - `pending`: today, not decided yet. It never breaks a streak.
  * - `tracked` / `untracked`: scale habit without a rule (trend only), logged or not.
+ * - `partial`: a weekly or monthly goal's period that ended below the goal, but that the habit
+ *   didn't fully cover (it started or was archived mid-period). Not a miss: skipped like a day off.
  * - `inactive`: before the start date, after archiving, or on a day off in the habit's schedule.
  * - `future`: after today.
  */
-export type DayStatus = 'success' | 'fail' | 'pending' | 'tracked' | 'untracked' | 'inactive' | 'future'
+export type DayStatus =
+  'success' | 'fail' | 'pending' | 'partial' | 'tracked' | 'untracked' | 'inactive' | 'future'
 
 /** Logs of one habit indexed by date, for fast lookups. */
 export type LogIndex = ReadonlyMap<IsoDate, LogValue>
@@ -52,13 +55,22 @@ export function isActiveOn(habit: Habit, date: IsoDate): boolean {
 }
 
 /**
+ * True when the habit doesn't cover every scheduled day of `from`–`to`: some of them fall before
+ * its start date or from its archive date on. Days off in its schedule don't make a period partial.
+ */
+export function isPartialPeriod(habit: Habit, from: IsoDate, to: IsoDate): boolean {
+  return eachDay(from, to).some((day) => isScheduledOn(habit, day) && !isActiveOn(habit, day))
+}
+
+/**
  * Scores one day. Rules:
  * - Daily check: done → success; not logged → miss (pending today).
  * - Daily limit: count ≤ max → success; no log counts as 0. Over the limit fails at once,
  *   within the limit today is still pending.
  * - Weekly limit: the week total up to that day ≤ max (weeks start Monday).
  * - Weekly goal: every day of a week shares the week's result. Success once the week total
- *   reaches min; until the week is over it is pending; a finished week below min fails.
+ *   reaches min; until the week is over it is pending; a finished week below min fails, or is
+ *   `partial` when the habit didn't cover the whole week (see `isPartialPeriod`).
  * - Monthly goal: the same, per calendar month.
  * - Target time: at or before the goal → success; not logged → miss (pending today).
  * - Daily scale: with a rule, scored like a check; without one, only tracked.
@@ -83,14 +95,17 @@ export function evaluateDay(habit: Habit, logs: LogIndex, date: IsoDate, today: 
       return isToday ? 'pending' : 'success'
     }
     case 'WEEKLY_GOAL': {
-      const weekEnd = addDays(weekStartOf(date), 6)
+      const weekStart = weekStartOf(date)
+      const weekEnd = addDays(weekStart, 6)
       if (weekCountThrough(logs, weekEnd < today ? weekEnd : today) >= target.min) return 'success'
-      return weekEnd >= today ? 'pending' : 'fail'
+      if (weekEnd >= today) return 'pending'
+      return isPartialPeriod(habit, weekStart, weekEnd) ? 'partial' : 'fail'
     }
     case 'MONTHLY_GOAL': {
       const monthEnd = monthEndOf(date)
       if (monthCountThrough(logs, monthEnd < today ? monthEnd : today) >= target.min) return 'success'
-      return monthEnd >= today ? 'pending' : 'fail'
+      if (monthEnd >= today) return 'pending'
+      return isPartialPeriod(habit, monthStartOf(date), monthEnd) ? 'partial' : 'fail'
     }
     case 'TARGET_TIME': {
       const logged = valueOf(logs, date, 'TIME')

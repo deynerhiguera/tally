@@ -128,6 +128,7 @@ const STATUS_TEXT: Record<DayStatus, string> = {
   success: 'success',
   fail: 'fail',
   pending: 'pending (still open)',
+  partial: 'partial period: below the goal but not scored (the habit started or was archived mid-period)',
   tracked: 'logged (trend only)',
   untracked: 'not logged (trend only)',
   inactive: 'not active that day',

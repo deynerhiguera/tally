@@ -115,6 +115,28 @@ describe('MonthPage', () => {
     ).toEqual(['Spirit', 'English'])
   })
 
+  it('shows a partial first week as not scored, still editable, with its legend', async () => {
+    // Basketball from Fri Nov 27, viewed on Thu Dec 10: the week of Nov 23 had 1 of 3.
+    vi.setSystemTime(new Date(2026, 11, 10, 10, 0))
+    const basketball: Habit = {
+      ...base,
+      id: 'ball',
+      name: 'Basketball',
+      target: { type: 'WEEKLY_GOAL', min: 3 },
+      startDate: '2026-11-27',
+    }
+    const ballLogs: HabitLog[] = [{ habitId: 'ball', date: '2026-11-29', value: { type: 'COUNT', count: 1 } }]
+    renderApp('/month?month=2026-11', createMemoryRepository({ habits: [basketball], logs: ballLogs }))
+    const sunday = await screen.findByRole('button', {
+      name: /^Basketball, .*November 29: Not scored \(partial period\)/,
+    })
+    expect(sunday).toBeEnabled()
+    expect(sunday.closest('td')).toHaveClass('cell-partial')
+    expect(
+      within(screen.getByRole('list', { name: 'Legend' })).getByText(/Partial week or month/),
+    ).toBeInTheDocument()
+  })
+
   it('shows February with 28 days', async () => {
     renderApp(
       '/month?month=2026-02',
