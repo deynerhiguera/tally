@@ -17,6 +17,8 @@ export function statusLabel(target: HabitTarget, status: DayStatus): string {
     case 'pending':
       if (isGoal(target)) return 'In progress'
       return isLimit(target) ? 'On track' : 'To do'
+    case 'partial':
+      return 'Not scored (partial period)'
     case 'tracked':
       return 'Logged'
     case 'untracked':

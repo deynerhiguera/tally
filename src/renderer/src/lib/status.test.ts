@@ -34,6 +34,7 @@ describe('statusLabel', () => {
     expect(statusLabel(check, 'tracked')).toBe('Logged')
     expect(statusLabel(check, 'untracked')).toBe('Not logged')
     expect(statusLabel(check, 'inactive')).toBe('Not active')
+    expect(statusLabel(check, 'partial')).toBe('Not scored (partial period)')
     expect(statusLabel(check, 'future')).toBe('Upcoming')
   })
 })

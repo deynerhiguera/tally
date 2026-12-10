@@ -1,5 +1,13 @@
-import { addDays, eachDay, weekStartOf, weekdayOf, WEEKDAYS, type IsoDate } from './date'
-import { evaluateDay, isActiveOn, weekCountThrough, type DayStatus, type LogIndex } from './evaluate'
+import { addDays, eachDay, monthEndOf, weekStartOf, weekdayOf, WEEKDAYS, type IsoDate } from './date'
+import {
+  evaluateDay,
+  isActiveOn,
+  isPartialPeriod,
+  monthCountThrough,
+  weekCountThrough,
+  type DayStatus,
+  type LogIndex,
+} from './evaluate'
 import type { Habit } from './habit'
 import { lastScoredDay, scoredPeriods, streakUnit, type Period, type StreakUnit } from './stats'
 
@@ -9,9 +17,10 @@ import { lastScoredDay, scoredPeriods, streakUnit, type Period, type StreakUnit 
  * - `missed-once`: the last decided period (day, week or month) was a miss.
  * - `missed-twice`: the last two decided periods were misses.
  * - `behind`: a weekly goal that is behind pace from Thursday on (see `isBehindThisWeek`).
- * - `ok`: anything else, including habits that only track a trend.
+ * - `ok`: anything else, including habits that only track a trend, and weekly or monthly goals
+ *   whose current period is on pace (see `isOnPace`): an older miss doesn't override them.
  *
- * Pending periods (today, an open week) and days off are skipped, like streaks do. Weekly
+ * Pending periods (today, an open week), partial periods and days off are skipped, like streaks do. Weekly
  * limits are judged per week here (see `missUnit`), while their streaks still count days.
  */
 export type MissState = 'ok' | 'missed-once' | 'missed-twice' | 'behind'
@@ -60,26 +69,52 @@ function decided(periods: readonly Period[]): Period[] {
   return periods.filter((period) => period.status === 'success' || period.status === 'fail')
 }
 
+/** Active days from `from` to `to`, both included. */
+function activeDaysIn(habit: Habit, from: IsoDate, to: IsoDate): number {
+  return eachDay(from, to).filter((day) => isActiveOn(habit, day)).length
+}
+
 /**
  * True for a weekly goal that is still open this week, on Thursday or later, when the week's
  * total is below ceil(N × 3/7) or the goal can no longer be reached logging once on every
- * active day left (today included).
+ * active day left (today included). Never in a partial week (one the habit doesn't fully
+ * cover), since such a week can't be missed.
  */
 export function isBehindThisWeek(habit: Habit, logs: LogIndex, today: IsoDate): boolean {
   const target = habit.target
   if (target.type !== 'WEEKLY_GOAL' || !isActiveOn(habit, today)) return false
   if (WEEKDAYS.indexOf(weekdayOf(today)) < BEHIND_FROM_WEEKDAY) return false
   if (evaluateDay(habit, logs, today, today) !== 'pending') return false
+  const weekEnd = addDays(weekStartOf(today), 6)
+  if (isPartialPeriod(habit, weekStartOf(today), weekEnd)) return false
   const total = weekCountThrough(logs, today)
-  const daysLeft = eachDay(today, addDays(weekStartOf(today), 6)).filter((day) =>
-    isActiveOn(habit, day),
-  ).length
+  const daysLeft = activeDaysIn(habit, today, weekEnd)
   return total < Math.ceil(target.min * PACE_BY_THURSDAY) || total + daysLeft < target.min
+}
+
+/**
+ * True for a weekly or monthly goal whose current period is still open and on pace: something
+ * was logged in it, it isn't behind (`isBehindThisWeek`) and the goal can still be reached
+ * logging once on every active day left. An older run of misses then doesn't count against it.
+ * Other habits are never "on pace": their current day is decided as soon as it is done.
+ */
+export function isOnPace(habit: Habit, logs: LogIndex, today: IsoDate): boolean {
+  const target = habit.target
+  if (target.type !== 'WEEKLY_GOAL' && target.type !== 'MONTHLY_GOAL') return false
+  // Not started yet or archived: there is no open period to be on pace in.
+  if (today < habit.startDate || lastScoredDay(habit, today) !== today) return false
+  const weekly = target.type === 'WEEKLY_GOAL'
+  const total = weekly ? weekCountThrough(logs, today) : monthCountThrough(logs, today)
+  const periodEnd = weekly ? addDays(weekStartOf(today), 6) : monthEndOf(today)
+  // Nothing logged yet, already reached (no longer open), or behind.
+  if (total === 0 || total >= target.min || isBehindThisWeek(habit, logs, today)) return false
+  return total + activeDaysIn(habit, today, periodEnd) >= target.min
 }
 
 /** The habit's "never miss twice" state today. */
 export function missState(habit: Habit, logs: LogIndex, today: IsoDate): MissState {
   if (isBehindThisWeek(habit, logs, today)) return 'behind'
+  if (isOnPace(habit, logs, today)) return 'ok'
   const end = lastScoredDay(habit, today)
   const from = addDays(end, -MISS_LOOKBACK_DAYS)
   const recent = decided(
@@ -136,7 +171,8 @@ export function missedTwiceRuns(
 /**
  * The run of two or more misses that is still open at the end of `at`: the last decided
  * periods up to then were all misses, with no success after them yet. Null when there is none.
- * On today it matches `missState(...) === 'missed-twice'` (apart from weekly goals behind pace).
+ * On today it matches `missState(...) === 'missed-twice'`, apart from weekly goals behind pace
+ * and goals on pace (`isOnPace`).
  */
 export function openMissedTwiceRun(
   habit: Habit,

@@ -205,7 +205,8 @@ describe('never miss twice', () => {
         expect.objectContaining({
           habit: 'Basketball',
           unit: 'week',
-          runs: [{ start: '2026-11-01', end: '2026-11-22', misses: 4 }],
+          // Started on Sunday Nov 1: that partial week isn't a miss.
+          runs: [{ start: '2026-11-02', end: '2026-11-22', misses: 3 }],
         }),
       ]),
     )

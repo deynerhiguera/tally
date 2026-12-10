@@ -1,7 +1,7 @@
 import { addDays, weekStartOf, type IsoDate } from './date'
 import { indexLogs, isActiveOn, weekCountThrough, type LogIndex } from './evaluate'
 import { supportsMinimum, type Habit, type HabitLog } from './habit'
-import { comebacks, missedTwiceRuns, openMissedTwiceRun } from './miss-twice'
+import { comebacks, isOnPace, missedTwiceRuns, openMissedTwiceRun } from './miss-twice'
 import { effortBreakdown, successRate, type StreakUnit } from './stats'
 
 /** The Sunday review of one week (Monday to Sunday). */
@@ -60,7 +60,8 @@ export interface HabitWeek {
   /**
    * `this-week`: two or more misses in a row that touch this week. `still-open`: a run of misses
    * that ended before the week and that nothing in the week has broken yet (e.g. on Monday after
-   * missing Saturday and Sunday, when Today shows "Missed twice"). Null otherwise.
+   * missing Saturday and Sunday, when Today shows "Missed twice"). Null otherwise, also when the
+   * current week or month is on pace (`isOnPace`).
    */
   missedTwice: MissedTwiceInWeek
   /** Comebacks that happened this week. */
@@ -106,6 +107,8 @@ function missedTwiceIn(
   today: IsoDate,
 ): MissedTwiceInWeek {
   if (missedTwiceRuns(habit, logs, weekStart, last, today).length > 0) return 'this-week'
+  // The current week on pace: the old run no longer counts, like on Today.
+  if (last === today && isOnPace(habit, logs, today)) return null
   const open = openMissedTwiceRun(habit, logs, last, today)
   return open && open.end < weekStart ? 'still-open' : null
 }

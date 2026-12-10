@@ -34,6 +34,19 @@ describe('missAlertMessage', () => {
     )
   })
 
+  it('does not report a partial first week as missed, and stays quiet on pace', () => {
+    // Basketball from Fri Nov 27: 1 of 3 in its partial first week, then 1 of 3 the next week.
+    const basketball = { ...gym, id: 'ball', name: 'Basketball', startDate: '2026-11-27' } as Habit
+    const ball = (date: string) => log('ball', date, { type: 'COUNT', count: 1 })
+    expect(missAlertMessage([basketball], [ball('2026-11-29')], '2026-11-30')).toBeNull()
+    const logs = [ball('2026-11-29'), ball('2026-12-06'), ball('2026-12-08')]
+    // Thursday Dec 10, 1 of 3: behind. With today's session, 2 of 3: on pace, nothing to say.
+    expect(missAlertMessage([basketball], logs, '2026-12-10')).toBe(
+      'Basketball (1 of 3) is behind this week.',
+    )
+    expect(missAlertMessage([basketball], [...logs, ball('2026-12-10')], '2026-12-10')).toBeNull()
+  })
+
   it('stays quiet when nothing was missed', () => {
     expect(missAlertMessage([anki], [log('anki', '2026-11-24', done)], '2026-11-25')).toBeNull()
   })

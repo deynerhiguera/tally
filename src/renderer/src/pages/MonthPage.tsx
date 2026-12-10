@@ -202,6 +202,13 @@ export function MonthPage() {
           <li>
             <span className="swatch cell-tracked" /> Logged (trend only)
           </li>
+          {rows.some(({ habit, index }) =>
+            days.some((day) => evaluateDay(habit, index, day.date, current) === 'partial'),
+          ) && (
+            <li>
+              <span className="swatch cell-partial" /> Partial week or month, not scored
+            </li>
+          )}
           {rows.some(({ habit }) => habit.minimumVersion !== undefined) && (
             <li>
               <span className="swatch cell-success cell-minimum" /> Minimum version
