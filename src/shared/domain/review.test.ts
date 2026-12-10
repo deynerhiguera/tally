@@ -71,8 +71,8 @@ describe('summarizeWeek', () => {
       successes: 0,
       scored: 0,
       weekTotal: 2,
-      // Missed the three weeks before; this week is still open, so the run is too.
-      missedTwice: 'still-open',
+      // Missed the three weeks before, but 2 of 3 on Friday is on pace: the old run doesn't count.
+      missedTwice: null,
     })
     expect(weeks[2]).toMatchObject({ successes: 4, scored: 4, comebacks: 0, missedTwice: null })
     expect(weeks[2]).not.toHaveProperty('efforts')
