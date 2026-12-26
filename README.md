@@ -132,6 +132,20 @@ You only need to do this once per install.
   - A **Demo data** badge shows in the sidebar.
   - Backups are disabled in demo mode.
 
+## Sync with your phone (Supabase)
+
+Tally can sync this Mac with the Tally phone app (coming next) through **your own** free [Supabase](https://supabase.com) project. It stays local-first: each device keeps its own database and works offline, and Supabase only passes changes between them. When two devices edit the same thing, the newest edit wins. Deleted items stay deleted everywhere.
+
+1. Create a Supabase project. In **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql). It creates one table, protected by row level security, so each account only ever sees its own rows.
+2. In **Authentication → Users**, add a user with an email and password (Tally only signs in, it doesn't sign up).
+3. In Tally, open **Settings → Cloud sync**. Paste the project URL and the **anon** key from **Project Settings → API**. Never paste the service key. Then sign in.
+4. The first sync uploads your data, so Tally asks first:
+   - It saves a backup to `~/Library/Application Support/Tally/backups/`.
+   - It shows how many rows of each kind will be uploaded.
+   - Nothing leaves the Mac until you type **run it**.
+
+After that, Tally syncs when it opens and every 5 minutes, and **Sync now** syncs right away. The Supabase URL and key are kept in the app's settings and your session in an encrypted file, never in this repository. Demo mode never syncs. Claude (MCP) reads the local database, so it sees what you logged on your phone after the next sync.
+
 ## Use Tally from Claude (MCP)
 
 Tally ships with a local [MCP](https://modelcontextprotocol.io) server, so Claude can read and log your habits: "how am I doing today?", "log basketball, pickup game", "what's my Anki streak?", "make sweets at most 1 a week".
@@ -181,8 +195,9 @@ CI runs lint, format check, typecheck and tests on every pull request.
 src/
   shared/domain/   Pure TypeScript: habit model, day scoring, streaks, stats (no Electron, Node or React)
   shared/api/      The TallyApi contract, input validation, backup format
+  shared/sync/     Sync merge rules: last write wins per row, tombstones (pure, fully tested)
   shared/demo/     Demo data generator
-  main/            Electron main process: window, SQLite storage, IPC, backups, demo mode
+  main/            Electron main process: window, SQLite storage, IPC, backups, demo mode, cloud sync
   preload/         Exposes TallyApi to the UI as window.tally
   renderer/        React UI (talks to the platform only through TallyApi)
   mcp/             MCP server for Claude, built into the app as out/main/mcp.js
@@ -195,6 +210,7 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [Electron](https://www.electronjs.org) and [electron-vite](https://electron-vite.org), packaged with [electron-builder](https://www.electron.build) for Apple Silicon
 - [React](https://react.dev), [React Router](https://reactrouter.com) and TypeScript (strict)
 - SQLite through Node's built-in [`node:sqlite`](https://nodejs.org/api/sqlite.html) in the main process (no native modules)
+- Optional sync through [Supabase](https://supabase.com) (Postgres with row level security, email and password auth)
 - Charts are hand-written SVG, with no chart library
 - [Vitest](https://vitest.dev), [Testing Library](https://testing-library.com), ESLint, Prettier and GitHub Actions
 
@@ -206,6 +222,8 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Final app icon ([Post-MVP](https://github.com/deynerhiguera/tally/milestone/2))
 - [x] Minimum versions, "never miss twice" and the weekly review
 - [x] Focus habit of the month and yearly goal cards
+- [x] Cloud sync through your own Supabase project
+- [ ] Android app
 
 ## License
 
