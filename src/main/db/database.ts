@@ -1,5 +1,65 @@
 import { DatabaseSync } from 'node:sqlite'
 
+/** Milliseconds since 1970 in SQLite, for sync stamps written by triggers. */
+const NOW_MS = `CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER)`
+const DEVICE_ID = `(SELECT value FROM sync_state WHERE key = 'device_id')`
+
+/**
+ * Migration 9: cloud sync. Every synced table gets a version (`changed_at` in ms + `device_id`),
+ * a tombstone (`deleted_at`) and a `dirty` flag (written here, not pushed yet). Triggers stamp
+ * every local write, so the store's SQL stays as it is: a write that doesn't set `changed_at`
+ * itself is local. The sync code writes pulled rows with their own `changed_at` and `dirty = 0`,
+ * and clears `dirty` after a push, which the triggers leave alone. Existing rows start dirty, so
+ * the first sync uploads everything. The table list is fixed here on purpose: this migration
+ * must never change once shipped.
+ */
+function syncMigration(): string {
+  const stamped: [table: string, since: string][] = [
+    ['habits', 'updated_at'],
+    ['logs', 'updated_at'],
+    ['weekly_reviews', 'updated_at'],
+    ['goals', 'updated_at'],
+    ['goal_rules', 'created_at'],
+    ['focus_periods', `'now'`],
+    ['focus_decisions', 'decided_on'],
+  ]
+  const perTable = stamped.map(
+    ([table, since]) => `
+  ALTER TABLE ${table} ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE ${table} ADD COLUMN device_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE ${table} ADD COLUMN deleted_at INTEGER;
+  ALTER TABLE ${table} ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+  UPDATE ${table} SET
+    changed_at = COALESCE(CAST(ROUND((julianday(${since}) - 2440587.5) * 86400000) AS INTEGER), ${NOW_MS}),
+    device_id = ${DEVICE_ID};
+
+  CREATE TRIGGER ${table}_sync_insert AFTER INSERT ON ${table} WHEN NEW.changed_at = 0
+  BEGIN
+    UPDATE ${table} SET changed_at = ${NOW_MS}, device_id = ${DEVICE_ID}, dirty = 1 WHERE rowid = NEW.rowid;
+  END;
+
+  CREATE TRIGGER ${table}_sync_update AFTER UPDATE ON ${table}
+  WHEN NEW.changed_at = OLD.changed_at AND NEW.dirty = OLD.dirty
+  BEGIN
+    UPDATE ${table} SET changed_at = max(${NOW_MS}, OLD.changed_at + 1), device_id = ${DEVICE_ID}, dirty = 1
+    WHERE rowid = NEW.rowid;
+  END;`,
+  )
+  return `
+  CREATE TABLE sync_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  ) STRICT;
+  INSERT INTO sync_state (key, value) VALUES ('device_id', lower(hex(randomblob(16))));
+  ${perTable.join('\n')}
+
+  -- A deleted focus period no longer counts as the open one.
+  DROP INDEX one_open_focus;
+  CREATE UNIQUE INDEX one_open_focus ON focus_periods ((end_date IS NULL))
+    WHERE end_date IS NULL AND deleted_at IS NULL;
+  `
+}
+
 /**
  * Schema migrations, applied in order. Never edit or reorder a shipped migration:
  * add a new one at the end. `PRAGMA user_version` stores how many have run.
@@ -99,6 +159,8 @@ export const MIGRATIONS: readonly string[] = [
 
   ALTER TABLE habits ADD COLUMN goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL;
   `,
+  // 9: cloud sync: versions, tombstones and dirty flags (see syncMigration).
+  syncMigration(),
 ]
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. Use ':memory:' in tests. */
