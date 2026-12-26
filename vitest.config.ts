@@ -21,6 +21,8 @@ export default defineConfig({
       thresholds: {
         // Domain logic must stay fully tested.
         'src/shared/domain/**': { statements: 100, branches: 100, functions: 100, lines: 100 },
+        // So must the sync merge rules: every device has to pick the same winner.
+        'src/shared/sync/**': { statements: 100, branches: 100, functions: 100, lines: 100 },
       },
     },
   },
