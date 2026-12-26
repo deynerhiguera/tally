@@ -42,7 +42,7 @@ import {
 } from '../domain/review'
 import { isTimeOfDay } from '../domain/time'
 import type { HabitInput } from './habit-repository'
-import type { Preferences } from './tally-api'
+import type { Preferences, SyncConfig } from './tally-api'
 
 /**
  * Runtime parsers for data crossing a trust boundary (IPC, imported files).
@@ -268,6 +268,48 @@ export function parsePreferencesChange(value: unknown): Partial<Preferences> {
     } else fail(`${key} is not a known preference.`)
   }
   return change
+}
+
+/**
+ * Parses the Supabase project settings: an https URL (trailing slash dropped) and the anon key.
+ * The anon key is public by design (row level security protects the data); the service key
+ * must never be used here.
+ */
+export function parseSyncConfig(value: unknown): SyncConfig {
+  if (!isRecord(value)) fail('Sync settings must be an object.')
+  const url = typeof value['url'] === 'string' ? value['url'].trim().replace(/\/+$/, '') : ''
+  let parsed: URL | null
+  try {
+    parsed = new URL(url)
+  } catch {
+    parsed = null
+  }
+  if (!parsed || parsed.protocol !== 'https:' || parsed.pathname !== '/' || url.length > 200) {
+    fail('Project URL must look like https://your-project.supabase.co.')
+  }
+  const anonKey = typeof value['anonKey'] === 'string' ? value['anonKey'].trim() : ''
+  if (anonKey.length < 20 || anonKey.length > 2000 || /\s/.test(anonKey)) {
+    fail('Paste the anon (public) key from Supabase: Project Settings → API.')
+  }
+  return { url, anonKey }
+}
+
+/** Parses sign-in credentials: an email address and a password (not trimmed). */
+export function parseCredentials(email: unknown, password: unknown): { email: string; password: string } {
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 254) {
+    fail('Enter a valid email address.')
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 200) {
+    fail('Password must be at least 6 characters.')
+  }
+  return { email: email.trim(), password }
+}
+
+/** An optional short text, e.g. the first-upload confirmation. */
+export function parseOptionalText(value: unknown, field: string, max = 100): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length > max) fail(`${field} must be a short text.`)
+  return value
 }
 
 export function parseIdList(value: unknown): string[] {

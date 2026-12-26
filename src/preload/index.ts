@@ -38,6 +38,19 @@ const api: TallyApi = {
     confirmImport: (token) => ipcRenderer.invoke(IpcChannel.backupConfirmImport, token),
     cancelImport: () => ipcRenderer.invoke(IpcChannel.backupCancelImport),
   },
+  sync: {
+    status: () => ipcRenderer.invoke(IpcChannel.syncStatus),
+    configure: (config) => ipcRenderer.invoke(IpcChannel.syncConfigure, config),
+    signIn: (email, password) => ipcRenderer.invoke(IpcChannel.syncSignIn, email, password),
+    signOut: () => ipcRenderer.invoke(IpcChannel.syncSignOut),
+    previewFirstUpload: () => ipcRenderer.invoke(IpcChannel.syncPreview),
+    syncNow: (confirmation) => ipcRenderer.invoke(IpcChannel.syncNow, confirmation),
+    onChanged(listener) {
+      const handler = (_event: unknown, dataChanged: unknown) => listener(dataChanged === true)
+      ipcRenderer.on(RendererEvent.syncChanged, handler)
+      return () => ipcRenderer.removeListener(RendererEvent.syncChanged, handler)
+    },
+  },
   logs: {
     listRange: (from, to) => ipcRenderer.invoke(IpcChannel.logsListRange, from, to),
     listForHabit: (habitId) => ipcRenderer.invoke(IpcChannel.logsListForHabit, habitId),

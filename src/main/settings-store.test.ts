@@ -17,13 +17,21 @@ describe('SettingsStore', () => {
   })
 
   it('saves changes and reads them back after a restart', () => {
-    new SettingsStore(dir).update({ showInMenuBar: false, reminderEnabled: true, reminderTime: '20:30' })
+    new SettingsStore(dir).update({
+      showInMenuBar: false,
+      reminderEnabled: true,
+      reminderTime: '20:30',
+      syncUrl: 'https://abc.supabase.co',
+      syncAnonKey: 'anon',
+    })
     const expected = {
       demoMode: false,
       showInMenuBar: false,
       reminderEnabled: true,
       reminderTime: '20:30',
       missAlertEnabled: true,
+      syncUrl: 'https://abc.supabase.co',
+      syncAnonKey: 'anon',
     }
     expect(new SettingsStore(dir).get()).toEqual(expected)
     expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).toEqual(expected)
@@ -39,7 +47,7 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(dir).get()).toEqual(DEFAULT_SETTINGS)
     writeFileSync(
       join(dir, 'settings.json'),
-      JSON.stringify({ demoMode: 'yes', reminderTime: '25:00', extra: 1 }),
+      JSON.stringify({ demoMode: 'yes', reminderTime: '25:00', syncUrl: 5, extra: 1 }),
     )
     expect(new SettingsStore(dir).get()).toEqual(DEFAULT_SETTINGS)
   })

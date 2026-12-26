@@ -15,6 +15,37 @@ const noBackup: TallyApi['backup'] = {
   cancelImport: async () => undefined,
 }
 
+/** Sync that isn't set up; tests override what they need. */
+const noSync: TallyApi['sync'] = {
+  status: async () => ({
+    available: true,
+    url: null,
+    email: null,
+    lastSyncAt: null,
+    pending: 0,
+    needsFirstUpload: false,
+    syncing: false,
+    error: null,
+    warning: null,
+  }),
+  configure: async () => {
+    throw new Error('not in tests')
+  },
+  signIn: async () => {
+    throw new Error('not in tests')
+  },
+  signOut: async () => {
+    throw new Error('not in tests')
+  },
+  previewFirstUpload: async () => {
+    throw new Error('not in tests')
+  },
+  syncNow: async () => {
+    throw new Error('not in tests')
+  },
+  onChanged: () => () => undefined,
+}
+
 const noDemo: TallyApi['demo'] = {
   isEnabled: async () => false,
   setEnabled: async () => undefined,
@@ -37,7 +68,7 @@ const defaultPreferences = (): TallyApi['preferences'] => {
 export function renderApp(
   path = '/',
   repository: HabitRepository = createMemoryRepository(),
-  overrides: Partial<Pick<TallyApi, 'app' | 'backup' | 'demo' | 'preferences' | 'reminder'>> = {},
+  overrides: Partial<Pick<TallyApi, 'app' | 'backup' | 'demo' | 'preferences' | 'reminder' | 'sync'>> = {},
 ) {
   const api: TallyApi = {
     ...repository,
@@ -48,6 +79,7 @@ export function renderApp(
     reminder: { test: async () => undefined },
     backup: noBackup,
     demo: noDemo,
+    sync: noSync,
     preferences: defaultPreferences(),
     ...overrides,
   }
