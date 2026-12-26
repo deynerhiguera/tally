@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { Habit } from '@shared/domain/habit'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { errorMessage } from '../lib/errors'
 import { AREA_LABEL, describeSchedule, describeTarget, KIND_LABEL } from '../lib/format'
@@ -8,6 +9,7 @@ import { today } from '../lib/today'
 
 export function HabitsPage() {
   const api = useApi()
+  const dataVersion = useDataVersion()
   const [habits, setHabits] = useState<Habit[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -18,7 +20,7 @@ export function HabitsPage() {
 
   useEffect(() => {
     void reload()
-  }, [reload])
+  }, [reload, dataVersion])
 
   async function run(action: () => Promise<unknown>) {
     setError(null)

@@ -16,6 +16,7 @@ import {
 import type { Habit, HabitLog } from '@shared/domain/habit'
 import { currentStreak, streakUnit } from '@shared/domain/stats'
 import type { GoalRuleInput } from '@shared/api/parse'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { errorMessage } from '../lib/errors'
 import { DIFFICULTY_LABEL, selectedYear } from '../lib/goals'
@@ -26,6 +27,7 @@ const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
 /** Yearly goal cards (`?year=YYYY`; next year in December, this year otherwise). */
 export function GoalsPage() {
   const api = useApi()
+  const dataVersion = useDataVersion()
   const [params, setParams] = useSearchParams()
   const current = today()
   const fallback = defaultGoalYear(current)
@@ -53,7 +55,7 @@ export function GoalsPage() {
     return () => {
       active = false
     }
-  }, [api, current, refresh])
+  }, [api, current, refresh, dataVersion])
 
   const goTo = (next: number) => setParams(next === fallback ? {} : { year: String(next) })
   /** Runs a change, then reloads; shows its error at the top. */

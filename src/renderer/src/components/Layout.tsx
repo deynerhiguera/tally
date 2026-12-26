@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
+import { DataVersionContext } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { useDemo } from '../api/useDemo'
 
@@ -16,6 +17,7 @@ export function Layout() {
   const { enabled: demo } = useDemo()
   const api = useApi()
   const navigate = useNavigate()
+  const [dataVersion, setDataVersion] = useState(0)
 
   // The platform can ask for a screen, e.g. Today when a reminder notification is clicked.
   useEffect(
@@ -24,6 +26,14 @@ export function Layout() {
         if (path.startsWith('/')) void navigate(path)
       }),
     [api, navigate],
+  )
+  // Data pulled by a sync: screens reload (see useDataVersion).
+  useEffect(
+    () =>
+      api.sync.onChanged((dataChanged) => {
+        if (dataChanged) setDataVersion((n) => n + 1)
+      }),
+    [api],
   )
   return (
     <div className="layout">
@@ -45,7 +55,9 @@ export function Layout() {
         ))}
       </nav>
       <main className="content">
-        <Outlet />
+        <DataVersionContext value={dataVersion}>
+          <Outlet />
+        </DataVersionContext>
       </main>
     </div>
   )

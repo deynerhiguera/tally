@@ -4,6 +4,7 @@ import { weekStartOf, type IsoDate } from '@shared/domain/date'
 import { evaluateDay, indexLogs } from '@shared/domain/evaluate'
 import type { Habit, HabitLog } from '@shared/domain/habit'
 import { successRate } from '@shared/domain/stats'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { withAreaHeadings } from '../lib/areas'
 import { errorMessage } from '../lib/errors'
@@ -27,6 +28,7 @@ import { today } from '../lib/today'
 /** Poster-style grid: one row per habit, one column per day of the month. */
 export function MonthPage() {
   const api = useApi()
+  const dataVersion = useDataVersion()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const current = today()
@@ -55,7 +57,7 @@ export function MonthPage() {
     return () => {
       active = false
     }
-  }, [api, from, last])
+  }, [api, from, last, dataVersion])
 
   const goTo = (next: YearMonth) =>
     setParams(compareMonths(next, currentMonth) === 0 ? {} : { month: formatMonthParam(next) })
