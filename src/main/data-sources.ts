@@ -1,12 +1,12 @@
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DatabaseSync } from 'node:sqlite'
+import type { SqlDatabase } from '@shared/store/sql-driver'
 import { InvalidInputError } from '@shared/api/parse'
 import { logicalDateOf } from '@shared/domain/date'
 import { createDemoData } from '@shared/demo/demo-data'
 import { openDatabase } from './db/database'
-import { HabitStore } from './db/habit-store'
-import { SyncStore } from './sync/sync-store'
+import { HabitStore } from '@shared/store/habit-store'
+import { SyncStore } from '@shared/store/sync-store'
 import type { SettingsStore } from './settings-store'
 
 /**
@@ -15,22 +15,33 @@ import type { SettingsStore } from './settings-store'
  * The demo database is rebuilt from fresh example data every time demo mode is turned on.
  */
 export class DataSources {
-  private readonly realDb: DatabaseSync
   readonly real: HabitStore
   /** Sync for the real database only: the demo database never syncs. */
   readonly realSync: SyncStore
-  private demoDb: DatabaseSync | null = null
+  private demoDb: SqlDatabase | null = null
   private demo: HabitStore | null = null
+  /** Demo switches run one at a time, so two quick toggles can't build two demo databases. */
+  private switching: Promise<void> = Promise.resolve()
 
-  constructor(
+  private constructor(
     private readonly dir: string,
     private readonly settings: SettingsStore,
-    private readonly now: () => Date = () => new Date(),
+    private readonly now: () => Date,
+    private readonly realDb: SqlDatabase,
   ) {
-    this.realDb = openDatabase(join(dir, 'tally.db'))
-    this.real = new HabitStore(this.realDb, now)
-    this.realSync = new SyncStore(this.realDb, now)
-    if (settings.get().demoMode) this.openDemo()
+    this.real = new HabitStore(realDb, now)
+    this.realSync = new SyncStore(realDb, now)
+  }
+
+  /** Opens the real database (and the demo one when demo mode was left on). */
+  static async open(
+    dir: string,
+    settings: SettingsStore,
+    now: () => Date = () => new Date(),
+  ): Promise<DataSources> {
+    const sources = new DataSources(dir, settings, now, await openDatabase(join(dir, 'tally.db')))
+    if (settings.get().demoMode) await sources.openDemo()
+    return sources
   }
 
   /** The store every habit and log call goes to right now. */
@@ -42,11 +53,15 @@ export class DataSources {
     return this.demo !== null
   }
 
-  setDemo(enabled: boolean): void {
-    if (enabled === this.isDemo()) return
-    if (enabled) this.openDemo()
-    else this.closeDemo()
-    this.settings.update({ demoMode: enabled })
+  setDemo(enabled: boolean): Promise<void> {
+    const next = this.switching.then(async () => {
+      if (enabled === this.isDemo()) return
+      if (enabled) await this.openDemo()
+      else await this.closeDemo()
+      this.settings.update({ demoMode: enabled })
+    })
+    this.switching = next.catch(() => undefined)
+    return next
   }
 
   /** Throws when demo mode is on. Used to keep demo data out of backups and imports. */
@@ -54,27 +69,31 @@ export class DataSources {
     if (this.isDemo()) throw new InvalidInputError(`Turn off demo mode to ${action}.`)
   }
 
-  close(): void {
-    this.closeDemo()
-    this.realDb.close()
+  async close(): Promise<void> {
+    await this.closeDemo()
+    await this.realDb.close()
   }
 
   private get demoPath(): string {
     return join(this.dir, 'demo.db')
   }
 
-  private openDemo(): void {
+  /** Builds the demo database first, then switches to it, so a failure leaves the real store active. */
+  private async openDemo(): Promise<void> {
     this.removeDemoFiles()
-    this.demoDb = openDatabase(this.demoPath)
-    this.demo = new HabitStore(this.demoDb, this.now)
+    const db = await openDatabase(this.demoPath)
+    const store = new HabitStore(db, this.now)
     const { habits, logs, ...extras } = createDemoData(logicalDateOf(this.now()))
-    this.demo.replaceAll(habits, logs, extras)
+    await store.replaceAll(habits, logs, extras)
+    this.demoDb = db
+    this.demo = store
   }
 
-  private closeDemo(): void {
-    this.demoDb?.close()
+  private async closeDemo(): Promise<void> {
+    const db = this.demoDb
     this.demoDb = null
     this.demo = null
+    await db?.close()
     this.removeDemoFiles()
   }
 

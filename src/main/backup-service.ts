@@ -5,7 +5,7 @@ import { createBackup, parseBackup, summarizeBackup, type Backup } from '@shared
 import { InvalidInputError } from '@shared/api/parse'
 import type { ExportResult, ImportPreview, ImportResult } from '@shared/api/tally-api'
 import { toIsoDate } from '@shared/domain/date'
-import type { HabitStore } from './db/habit-store'
+import type { HabitStore } from '@shared/store/habit-store'
 
 /** Native file pickers. Electron's `dialog` in the app, fakes in tests. Null means cancelled. */
 export interface FileDialogs {
@@ -35,7 +35,7 @@ export class BackupService {
   async exportToFile(): Promise<ExportResult> {
     const path = await this.dialogs.chooseSavePath(`tally-backup-${toIsoDate(this.now())}.json`)
     if (!path) return { saved: false }
-    this.writeBackup(path)
+    await this.writeBackup(path)
     return { saved: true, path }
   }
 
@@ -56,7 +56,7 @@ export class BackupService {
     const token = randomUUID()
     this.pending = { token, backup }
 
-    const current = this.store().exportAll()
+    const current = await this.store().exportAll()
     return {
       token,
       fileName: basename(path),
@@ -70,16 +70,16 @@ export class BackupService {
     }
   }
 
-  confirmImport(token: string): ImportResult {
+  async confirmImport(token: string): Promise<ImportResult> {
     if (!this.pending || this.pending.token !== token) {
       throw new InvalidInputError('This import has expired. Choose the file again.')
     }
     const { backup } = this.pending
-    const safetyBackupPath = this.writeSafetyCopy('before-import')
+    const safetyBackupPath = await this.writeSafetyCopy('before-import')
 
     // Lists missing from an older backup (reviews, focus) keep what is already saved.
     const { habits, logs, ...extras } = backup
-    this.store().replaceAll(habits, logs, extras)
+    await this.store().replaceAll(habits, logs, extras)
     this.pending = null
     return { safetyBackupPath }
   }
@@ -89,16 +89,16 @@ export class BackupService {
   }
 
   /** Writes a backup of the current data to the safety folder (`<prefix>-<time>.json`); returns its path. */
-  writeSafetyCopy(prefix: string): string {
+  async writeSafetyCopy(prefix: string): Promise<string> {
     mkdirSync(this.safetyDir, { recursive: true })
     const stamp = this.now().toISOString().replace(/[:.]/g, '-')
     const path = join(this.safetyDir, `${prefix}-${stamp}.json`)
-    this.writeBackup(path)
+    await this.writeBackup(path)
     return path
   }
 
-  private writeBackup(path: string): void {
-    const { habits, logs, ...extras } = this.store().exportAll()
+  private async writeBackup(path: string): Promise<void> {
+    const { habits, logs, ...extras } = await this.store().exportAll()
     writeFileSync(
       path,
       `${JSON.stringify(createBackup(habits, logs, this.now(), extras), null, 2)}\n`,

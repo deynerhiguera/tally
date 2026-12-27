@@ -56,10 +56,10 @@ if (!app.requestSingleInstanceLock()) {
   // A second launch (Spotlight, Dock, Launchpad) brings the existing window back, reopening it if closed.
   app.on('second-instance', () => openWindow())
 
-  app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     const userData = app.getPath('userData')
     const settings = new SettingsStore(userData)
-    const opened = new DataSources(userData, settings)
+    const opened = await DataSources.open(userData, settings)
     sources = opened
 
     const menuBar = createTray(opened)
@@ -79,8 +79,10 @@ if (!app.requestSingleInstanceLock()) {
       const { reminderEnabled, reminderTime } = settings.get()
       if (isReminderDue(now, { enabled: reminderEnabled, time: reminderTime, lastSentOn: reminderSentOn })) {
         reminderSentOn = toIsoDate(now)
-        const message = reminderMessage(todaySummary(opened).open)
-        if (message) showReminder(message)
+        void todaySummary(opened).then(({ open }) => {
+          const message = reminderMessage(open)
+          if (message) showReminder(message)
+        })
       }
       const missAlert = {
         enabled: settings.get().missAlertEnabled,
@@ -89,8 +91,9 @@ if (!app.requestSingleInstanceLock()) {
       }
       if (isReminderDue(now, missAlert, MISS_ALERT_CATCH_UP_MINUTES)) {
         missAlertSentOn = toIsoDate(now)
-        const message = morningMissAlert(opened)
-        if (message) showReminder(message)
+        void morningMissAlert(opened).then((message) => {
+          if (message) showReminder(message)
+        })
       }
     }, 60_000)
 
@@ -137,10 +140,10 @@ if (!app.requestSingleInstanceLock()) {
         backup,
         preferences,
         sync,
-        testReminder: () =>
-          showReminder(
-            reminderMessage(todaySummary(opened).open) ?? 'Everything is logged today. Nice work!',
-          ),
+        testReminder: async () => {
+          const { open } = await todaySummary(opened)
+          showReminder(reminderMessage(open) ?? 'Everything is logged today. Nice work!')
+        },
       },
       () => menuBar.refresh(),
     )
@@ -156,7 +159,7 @@ if (!app.requestSingleInstanceLock()) {
     if (minuteTimer) clearInterval(minuteTimer)
     if (syncTimer) clearInterval(syncTimer)
     tray?.setVisible(false)
-    sources?.close()
+    void sources?.close()
     sources = null
   })
 
@@ -244,17 +247,18 @@ function openWindow(route?: string): void {
   app.focus({ steal: true })
 }
 
-function todaySummary(dataSources: DataSources) {
+async function todaySummary(dataSources: DataSources) {
   const store = dataSources.active()
   const today = logicalDateOf(new Date())
-  return buildTraySummary(store.listHabits(), store.listLogsInRange(weekStartOf(today), today), today)
+  const logs = await store.listLogsInRange(weekStartOf(today), today)
+  return buildTraySummary(await store.listHabits(), logs, today)
 }
 
-function morningMissAlert(dataSources: DataSources): string | null {
+async function morningMissAlert(dataSources: DataSources): Promise<string | null> {
   const store = dataSources.active()
   const today = logicalDateOf(new Date())
-  const logs = store.listLogsInRange(addDays(today, -MISS_ALERT_LOG_DAYS), today)
-  return missAlertMessage(store.listHabits(), logs, today)
+  const logs = await store.listLogsInRange(addDays(today, -MISS_ALERT_LOG_DAYS), today)
+  return missAlertMessage(await store.listHabits(), logs, today)
 }
 
 function showReminder(body: string): void {

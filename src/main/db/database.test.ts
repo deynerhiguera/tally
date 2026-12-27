@@ -4,16 +4,31 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MIGRATIONS, migrate, openDatabase, schemaVersion } from './database'
+import { MIGRATIONS, migrate, schemaVersion } from '@shared/store/migrations'
+import { createDriver } from '@shared/store/sql-driver'
+import { nodeConnection, openDatabase } from './database'
+
+/** The shared driver over a raw connection, so tests can still use `db.prepare` directly. */
+const driverOf = (db: DatabaseSync) => createDriver(nodeConnection(db))
+
+/** A migrated raw connection with foreign keys on, like `openDatabase` gives. */
+async function openRaw(): Promise<DatabaseSync> {
+  const db = new DatabaseSync(':memory:')
+  db.exec('PRAGMA foreign_keys = ON')
+  await migrate(driverOf(db))
+  return db
+}
 
 describe('openDatabase', () => {
   const dirs: string[] = []
   afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 
-  it('creates the schema and records its version', () => {
-    const db = openDatabase(':memory:')
-    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
+  it('creates the schema and records its version', async () => {
+    const db = await openDatabase(':memory:')
+    expect(await schemaVersion(db)).toBe(MIGRATIONS.length)
+    const tables = await db.all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+    )
     expect(tables.map((row) => row['name'])).toEqual([
       'focus_decisions',
       'focus_periods',
@@ -26,64 +41,64 @@ describe('openDatabase', () => {
     ])
   })
 
-  it('keeps data when the file is opened again (app restart or reinstall)', () => {
+  it('keeps data when the file is opened again (app restart or reinstall)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tally-'))
     dirs.push(dir)
     const path = join(dir, 'tally.db')
 
-    const first = openDatabase(path)
-    first
-      .prepare(
-        `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at)
-         VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x')`,
-      )
-      .run()
-    first.close()
+    const first = await openDatabase(path)
+    await first.run(
+      `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at)
+       VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x')`,
+    )
+    await first.close()
 
-    const second = openDatabase(path)
-    expect(second.prepare('SELECT name FROM habits').get()).toEqual({ name: 'Anki' })
-    expect(second.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
-    second.close()
+    const second = await openDatabase(path)
+    expect(await second.get('SELECT name FROM habits')).toEqual({ name: 'Anki' })
+    expect(await second.get('PRAGMA journal_mode')).toEqual({ journal_mode: 'wal' })
+    await second.close()
   })
 
-  it('enables foreign keys', () => {
-    expect(openDatabase(':memory:').prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
+  it('enables foreign keys', async () => {
+    expect(await (await openDatabase(':memory:')).get('PRAGMA foreign_keys')).toEqual({ foreign_keys: 1 })
   })
 })
 
 describe('migrate', () => {
-  it('runs only the migrations that are missing', () => {
+  it('runs only the migrations that are missing', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, ['CREATE TABLE a (x)'])
-    migrate(db, ['CREATE TABLE a (x)', 'CREATE TABLE b (x)'])
-    expect(schemaVersion(db)).toBe(2)
+    await migrate(driverOf(db), ['CREATE TABLE a (x)'])
+    await migrate(driverOf(db), ['CREATE TABLE a (x)', 'CREATE TABLE b (x)'])
+    expect(await schemaVersion(driverOf(db))).toBe(2)
   })
 
-  it('rolls back a failing migration and keeps the previous version', () => {
+  it('rolls back a failing migration and keeps the previous version', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, ['CREATE TABLE a (x)'])
-    expect(() => migrate(db, ['CREATE TABLE a (x)', 'CREATE TABLE b (x); NOT VALID SQL'])).toThrow()
-    expect(schemaVersion(db)).toBe(1)
+    await migrate(driverOf(db), ['CREATE TABLE a (x)'])
+    await expect(
+      migrate(driverOf(db), ['CREATE TABLE a (x)', 'CREATE TABLE b (x); NOT VALID SQL']),
+    ).rejects.toThrow()
+    expect(await schemaVersion(driverOf(db))).toBe(1)
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'b'").get()).toBeUndefined()
   })
 
-  it('refuses a database from a newer app version', () => {
+  it('refuses a database from a newer app version', async () => {
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA user_version = 99')
-    expect(() => migrate(db)).toThrow('newer version of Tally')
+    await expect(migrate(driverOf(db))).rejects.toThrow('newer version of Tally')
   })
 })
 
 describe('migration 2: schedules', () => {
-  it('adds an active_days column to an existing version 1 database, keeping its habits', () => {
+  it('adds an active_days column to an existing version 1 database, keeping its habits', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, MIGRATIONS.slice(0, 1))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 1))
     db.prepare(
       "INSERT INTO habits VALUES ('h1', 'Anki', 'BUILD', '{\"type\":\"DAILY_CHECK\"}', '2026-11-27', NULL, 0, 'x', 'x')",
     ).run()
 
-    migrate(db)
-    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
+    await migrate(driverOf(db))
+    expect(await schemaVersion(driverOf(db))).toBe(MIGRATIONS.length)
     expect(db.prepare('SELECT name, active_days FROM habits').get()).toEqual({
       name: 'Anki',
       active_days: null,
@@ -92,8 +107,8 @@ describe('migration 2: schedules', () => {
 })
 
 describe('migration 3: descriptions', () => {
-  it('adds an empty description column', () => {
-    const db = openDatabase(':memory:')
+  it('adds an empty description column', async () => {
+    const db = await openRaw()
     const columns = db
       .prepare('PRAGMA table_info(habits)')
       .all()
@@ -103,17 +118,17 @@ describe('migration 3: descriptions', () => {
 })
 
 describe('migration 5: minimum version', () => {
-  it('adds an empty minimum_version column to a version 4 database, keeping habits and logs', () => {
+  it('adds an empty minimum_version column to a version 4 database, keeping habits and logs', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, MIGRATIONS.slice(0, 4))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 4))
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, area)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', 'ENGLISH')`,
     ).run()
     db.prepare(`INSERT INTO logs VALUES ('h1', '2026-11-27', '{"type":"CHECK","done":true}', 'x')`).run()
 
-    migrate(db)
-    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
+    await migrate(driverOf(db))
+    expect(await schemaVersion(driverOf(db))).toBe(MIGRATIONS.length)
     expect(db.prepare('SELECT name, area, minimum_version FROM habits').get()).toEqual({
       name: 'Anki',
       area: 'ENGLISH',
@@ -124,17 +139,17 @@ describe('migration 5: minimum version', () => {
 })
 
 describe('migration 6: weekly reviews', () => {
-  it('adds an empty weekly_reviews table to a version 5 database, keeping habits and logs', () => {
+  it('adds an empty weekly_reviews table to a version 5 database, keeping habits and logs', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, MIGRATIONS.slice(0, 5))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 5))
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, minimum_version)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', '5 cards')`,
     ).run()
     db.prepare(`INSERT INTO logs VALUES ('h1', '2026-11-27', '{"type":"CHECK","done":true}', 'x')`).run()
 
-    migrate(db)
-    expect(schemaVersion(db)).toBe(MIGRATIONS.length)
+    await migrate(driverOf(db))
+    expect(await schemaVersion(driverOf(db))).toBe(MIGRATIONS.length)
     expect(db.prepare('SELECT COUNT(*) AS n FROM weekly_reviews').get()).toEqual({ n: 0 })
     expect(db.prepare('SELECT name, minimum_version FROM habits').get()).toEqual({
       name: 'Anki',
@@ -145,16 +160,16 @@ describe('migration 6: weekly reviews', () => {
 })
 
 describe('migration 7: reward and focus', () => {
-  it('adds a reward column and the focus tables to a version 6 database, keeping data', () => {
+  it('adds a reward column and the focus tables to a version 6 database, keeping data', async () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, MIGRATIONS.slice(0, 6))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 6))
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, minimum_version)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', '5 cards')`,
     ).run()
     db.prepare(`INSERT INTO weekly_reviews VALUES ('2026-11-23', 'Anki', '', '', 'x', 'x')`).run()
 
-    migrate(db)
+    await migrate(driverOf(db))
     expect(db.prepare('SELECT name, minimum_version, reward FROM habits').get()).toEqual({
       name: 'Anki',
       minimum_version: '5 cards',
@@ -164,8 +179,8 @@ describe('migration 7: reward and focus', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM focus_periods').get()).toEqual({ n: 0 })
   })
 
-  it('allows only one open focus period', () => {
-    const db = openDatabase(':memory:')
+  it('allows only one open focus period', async () => {
+    const db = await openRaw()
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-01', 0, 'x', 'x')`,
@@ -183,17 +198,17 @@ describe('migration 7: reward and focus', () => {
 })
 
 describe('migration 8: goals', () => {
-  it('adds goals, rules and a goal link on habits to a version 7 database, keeping data', () => {
+  it('adds goals, rules and a goal link on habits to a version 7 database, keeping data', async () => {
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA foreign_keys = ON')
-    migrate(db, MIGRATIONS.slice(0, 7))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 7))
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at, reward)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', 'x', 'Book')`,
     ).run()
     db.prepare("INSERT INTO focus_periods VALUES ('f1', 'h1', '2026-11-27', NULL)").run()
 
-    migrate(db, MIGRATIONS.slice(0, 8))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 8))
     expect(db.prepare('SELECT name, reward, goal_id FROM habits').get()).toEqual({
       name: 'Anki',
       reward: 'Book',
@@ -213,10 +228,10 @@ describe('migration 8: goals', () => {
 })
 
 describe('migration 9: sync stamps', () => {
-  function version8() {
+  async function version8() {
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA foreign_keys = ON')
-    migrate(db, MIGRATIONS.slice(0, 8))
+    await migrate(driverOf(db), MIGRATIONS.slice(0, 8))
     db.prepare(
       `INSERT INTO habits (id, name, kind, target, start_date, position, created_at, updated_at)
        VALUES ('h1', 'Anki', 'BUILD', '{"type":"DAILY_CHECK"}', '2026-11-27', 0, 'x', '2026-12-01T10:00:00.000Z')`,
@@ -235,9 +250,9 @@ describe('migration 9: sync stamps', () => {
       dirty: number
     }
 
-  it('stamps existing rows from their last update and marks them for the first upload', () => {
-    const db = version8()
-    migrate(db)
+  it('stamps existing rows from their last update and marks them for the first upload', async () => {
+    const db = await version8()
+    await migrate(driverOf(db))
     const device = (
       db.prepare("SELECT value FROM sync_state WHERE key = 'device_id'").get() as { value: string }
     ).value
@@ -251,9 +266,9 @@ describe('migration 9: sync stamps', () => {
     expect(sync(db, 'logs').changed_at).toBe(Date.parse('2026-12-01T21:00:00.000Z'))
   })
 
-  it('stamps every local write and leaves writes from sync alone', () => {
-    const db = version8()
-    migrate(db)
+  it('stamps every local write and leaves writes from sync alone', async () => {
+    const db = await version8()
+    await migrate(driverOf(db))
     db.exec('UPDATE logs SET dirty = 0')
     expect(sync(db, 'logs')).toMatchObject({ changed_at: Date.parse('2026-12-01T21:00:00.000Z'), dirty: 0 })
 
@@ -281,9 +296,9 @@ describe('migration 9: sync stamps', () => {
     expect(rows[2]).toEqual({ date: '2026-12-03', changed_at: 7, dirty: 0 })
   })
 
-  it('never moves a stamp backwards, even when the clock does', () => {
-    const db = version8()
-    migrate(db)
+  it('never moves a stamp backwards, even when the clock does', async () => {
+    const db = await version8()
+    await migrate(driverOf(db))
     const future = Date.now() + 3_600_000
     db.exec(`UPDATE habits SET changed_at = ${future}, dirty = 0`)
     db.exec("UPDATE habits SET name = 'Anki review'")

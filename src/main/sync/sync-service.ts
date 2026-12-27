@@ -15,7 +15,7 @@ import {
   type SyncFailure,
 } from '@shared/sync/status'
 import type { SyncAccount, SyncRemote } from './supabase-remote'
-import type { SyncStore } from './sync-store'
+import type { SyncStore } from '@shared/store/sync-store'
 
 export interface SyncSettings {
   get(): { syncUrl: string; syncAnonKey: string }
@@ -32,7 +32,7 @@ export interface SyncDeps {
   /** Forgets the saved session (when the project changes). */
   clearSession: () => void
   /** Writes a backup of the real data before the first upload; returns its path. */
-  writeBackup: () => string
+  writeBackup: () => Promise<string>
   /** Called after the status changed; `dataChanged` when pulled rows were written, so windows reload. */
   onChanged: (dataChanged: boolean) => void
   now?: () => Date
@@ -71,14 +71,14 @@ export class SyncService {
     }
     const account = await this.account()
     const store = this.deps.store
-    const pending = store.dirtyRows().length
+    const pending = (await store.dirtyRows()).length
     return {
       available: true,
       url,
       email: account?.email ?? null,
-      lastSyncAt: store.getState('last_sync_at'),
+      lastSyncAt: await store.getState('last_sync_at'),
       pending,
-      needsFirstUpload: account !== null && this.needsFirstUpload(account, pending),
+      needsFirstUpload: account !== null && (await this.needsFirstUpload(account, pending)),
       syncing: this.running !== null,
       error: this.error,
       warning: this.warning,
@@ -90,7 +90,7 @@ export class SyncService {
     if (current.syncUrl !== config.url || current.syncAnonKey !== config.anonKey) {
       // Another project: its data is unrelated, so start over (sign in, first upload, full pull).
       this.deps.clearSession()
-      this.forgetAccount()
+      await this.forgetAccount()
       this.deps.settings.update({ syncUrl: config.url, syncAnonKey: config.anonKey })
       this.remote = null
     }
@@ -102,9 +102,9 @@ export class SyncService {
     try {
       const account = await this.client().signIn(email, password)
       const store = this.deps.store
-      if (store.getState('user_id') !== account.userId) {
-        this.forgetAccount()
-        store.setState('user_id', account.userId)
+      if ((await store.getState('user_id')) !== account.userId) {
+        await this.forgetAccount()
+        await store.setState('user_id', account.userId)
       }
       this.error = null
     } catch (error) {
@@ -127,9 +127,9 @@ export class SyncService {
   async previewFirstUpload(): Promise<FirstUploadPreview> {
     this.assertNotDemo()
     if (!(await this.account())) throw new SyncError('Sign in first.')
-    const backupPath = this.deps.writeBackup()
+    const backupPath = await this.deps.writeBackup()
     this.previewed = true
-    return { backupPath, counts: summarizeUpload(this.deps.store.dirtyRows()) }
+    return { backupPath, counts: summarizeUpload(await this.deps.store.dirtyRows()) }
   }
 
   /**
@@ -155,7 +155,7 @@ export class SyncService {
     const account = await this.account()
     if (!account) return skip('Sign in to sync.')
     const store = this.deps.store
-    const firstUpload = this.needsFirstUpload(account, store.dirtyRows().length)
+    const firstUpload = await this.needsFirstUpload(account, (await store.dirtyRows()).length)
     if (firstUpload && (!this.previewed || confirmation !== FIRST_UPLOAD_CONFIRMATION)) {
       return skip(`Review the dry run, then type "${FIRST_UPLOAD_CONFIRMATION}" to upload your data.`)
     }
@@ -163,19 +163,19 @@ export class SyncService {
     let dataChanged = false
     try {
       const remote = this.client()
-      const cursor = store.getState('pull_cursor')
+      const cursor = await store.getState('pull_cursor')
       const pulled = await remote.pull(pullFrom(cursor))
       // Demo mode may have been turned on while waiting: the real data is then off limits.
       if (this.deps.isDemo()) return this.status()
-      const incoming = rowsToApply(pulled.rows, store.versions())
-      store.apply(incoming)
+      const incoming = rowsToApply(pulled.rows, await store.versions())
+      await store.apply(incoming)
       dataChanged = incoming.length > 0
-      const outgoing = store.dirtyRows()
+      const outgoing = await store.dirtyRows()
       await remote.push(outgoing)
-      store.markPushed(outgoing)
-      store.setState('pull_cursor', nextCursor(cursor, pulled.syncedAt))
-      store.setState('last_sync_at', this.now().toISOString())
-      store.setState('first_upload_done', account.userId)
+      await store.markPushed(outgoing)
+      await store.setState('pull_cursor', nextCursor(cursor, pulled.syncedAt))
+      await store.setState('last_sync_at', this.now().toISOString())
+      await store.setState('first_upload_done', account.userId)
       this.warning = clockSkewWarning(await remote.serverTime(), this.now().getTime())
       this.error = null
     } catch (error) {
@@ -192,8 +192,8 @@ export class SyncService {
    * The first sync of this device's data into an account uploads it, so it waits for a dry run
    * and a confirmation. A device with nothing to upload yet (a new phone) just pulls.
    */
-  private needsFirstUpload(account: SyncAccount, pending: number): boolean {
-    return pending > 0 && this.deps.store.getState('first_upload_done') !== account.userId
+  private async needsFirstUpload(account: SyncAccount, pending: number): Promise<boolean> {
+    return pending > 0 && (await this.deps.store.getState('first_upload_done')) !== account.userId
   }
 
   private async account(): Promise<SyncAccount | null> {
@@ -206,10 +206,10 @@ export class SyncService {
   }
 
   /** A new account or project: pull everything again and ask before the first upload. */
-  private forgetAccount(): void {
+  private async forgetAccount(): Promise<void> {
     const store = this.deps.store
     for (const key of ['user_id', 'pull_cursor', 'first_upload_done', 'last_sync_at'] as const) {
-      store.setState(key, null)
+      await store.setState(key, null)
     }
     this.previewed = false
   }
