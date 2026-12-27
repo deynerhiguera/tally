@@ -201,6 +201,7 @@ src/
   shared/domain/   Pure TypeScript: habit model, day scoring, streaks, stats (no Electron, Node or React)
   shared/api/      The TallyApi contract, input validation, backup format
   shared/sync/     Sync merge rules: last write wins per row, tombstones (pure, fully tested)
+  shared/store/    SQLite stores and migrations, async over a small driver so the phone can reuse them
   shared/demo/     Demo data generator
   main/            Electron main process: window, SQLite storage, IPC, backups, demo mode, cloud sync
   preload/         Exposes TallyApi to the UI as window.tally
