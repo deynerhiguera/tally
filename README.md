@@ -134,7 +134,7 @@ You only need to do this once per install.
 
 ## Sync with your phone (Supabase)
 
-Tally can sync this Mac with the Tally phone app (coming next) through **your own** free [Supabase](https://supabase.com) project. It stays local-first: each device keeps its own database and works offline, and Supabase only passes changes between them. When two devices edit the same thing, the newest edit wins. Deleted items stay deleted everywhere.
+Tally can sync this Mac with the [Tally Android app](#android-app) through **your own** free [Supabase](https://supabase.com) project. It stays local-first: each device keeps its own database and works offline, and Supabase only passes changes between them. When two devices edit the same thing, the newest edit wins. Deleted items stay deleted everywhere.
 
 1. Create a Supabase project, then push Tally's [migrations](supabase/migrations) with the Supabase CLI (installed with `npm install`). They create one table, protected by row level security, so each account only ever sees its own rows:
    ```bash
@@ -150,6 +150,43 @@ Tally can sync this Mac with the Tally phone app (coming next) through **your ow
    - Nothing leaves the Mac until you type **run it**.
 
 After that, Tally syncs when it opens and every 5 minutes, and **Sync now** syncs right away. The Supabase URL and key are kept in the app's settings and your session in an encrypted file, never in this repository. Demo mode never syncs. Claude (MCP) reads the local database, so it sees what you logged on your phone after the next sync.
+
+## Android app
+
+The phone app is the same Tally (same screens, same rules, same database schema) wrapped with [Capacitor](https://capacitorjs.com). It keeps its own database on the phone, works offline, and syncs with the Mac through the Supabase project above. It's a first version: the phone layout, reminders and backups on the phone are still to come.
+
+### Build the APK
+
+You need the Android SDK and a JDK 21. [Android Studio](https://developer.android.com/studio) installs both, and the scripts use its JDK automatically.
+
+```bash
+npm run android:apk   # debug APK → release/android/tally-debug.apk
+npm run android:dev   # installs and opens it on a phone connected by USB (USB debugging on)
+```
+
+### Install it on a phone
+
+1. Send `release/android/tally-debug.apk` to the phone: by USB, Google Drive, or WhatsApp (send it as a **document**; WhatsApp keeps the `.apk` intact that way).
+2. Open the file on the phone. Android asks to allow installing apps from that source (WhatsApp, Files or Drive) once: allow it, then **Install**.
+3. Open Tally → **Settings → Cloud sync**, paste the same project URL and publishable key as on the Mac, and sign in with the same account. The phone pulls your habits on the first sync.
+
+A debug APK is fine for your own phones. Android warns that it comes from an unknown developer, and a newer APK installs over the old one only if it's signed with the same key: debug builds made on the same Mac are.
+
+### Signed release APK
+
+For an APK to keep and update for longer, sign it with your own key. The keystore and its passwords never go in the repository (`.gitignore` blocks `*.jks`, `*.keystore` and `keystore.properties`); keep a copy in your password manager, because a lost key means the app can't be updated, only reinstalled.
+
+```bash
+# Once: create the key (asks for passwords)
+keytool -genkey -v -keystore ~/keys/tally-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias tally
+
+# Each release: build and sign
+npx vite build -c vite.android.config.ts && npx cap sync android
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" npx cap build android \
+  --keystorepath ~/keys/tally-release.jks --keystorealias tally --androidreleasetype APK
+```
+
+`cap build` asks for the keystore passwords and writes the signed APK under `android/app/build/outputs/apk/release/`.
 
 ## Use Tally from Claude (MCP)
 
@@ -203,10 +240,12 @@ src/
   shared/sync/     Sync merge rules: last write wins per row, tombstones (pure, fully tested)
   shared/store/    SQLite stores and migrations, async over a small driver so the phone can reuse them
   shared/demo/     Demo data generator
+  shared/cloud/    The sync engine (SyncService) and the Supabase client, used by the Mac and the phone
   main/            Electron main process: window, SQLite storage, IPC, backups, demo mode, cloud sync
   preload/         Exposes TallyApi to the UI as window.tally
   renderer/        React UI (talks to the platform only through TallyApi)
   mcp/             MCP server for Claude, built into the app as out/main/mcp.js
+  android/         The Android app's TallyApi over the phone's SQLite (Capacitor); android/ at the root is the native project
 ```
 
 The business logic is pure TypeScript. The React UI depends only on a typed API contract, never on Electron directly. Both can be reused later for a web or mobile version with a different storage backend.
@@ -229,7 +268,8 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Minimum versions, "never miss twice" and the weekly review
 - [x] Focus habit of the month and yearly goal cards
 - [x] Cloud sync through your own Supabase project
-- [ ] Android app
+- [x] Android app: first version (APK)
+- [ ] Phone layout, reminders and backups on Android
 
 ## License
 

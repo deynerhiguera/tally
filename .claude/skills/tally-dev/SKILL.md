@@ -129,11 +129,21 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 - Month grid: load logs from `weekStartOf(first day)` so weekly limits count the days of the first week that fall in the previous month. Cells link to `/?date=…` to edit that day. `.content` has `min-width: 0` so wide tables scroll instead of stretching the layout.
 - Log controls clear the log instead of storing an "empty" value: unchecking a check, a counter back to 0, an emptied time, or pressing the selected scale level again.
 
+### Android app (Capacitor)
+
+- `src/android/main.ts` sets `window.tally = await createAndroidApi(version)`, then imports the renderer's `main.tsx`: the screens don't know they're on a phone. Built by `vite.android.config.ts` (root `src/android`, its own `index.html` with `connect-src https://*.supabase.co`) into `out/android`; `npx cap sync android` copies it into the native project `android/` (committed; build output and copied assets are gitignored).
+- `android-api.ts`: the full `TallyApi` with the same parsers as `ipc-handlers.ts`, the shared `HabitStore` / `SyncStore` / `migrate`, demo mode in a separate `tally-demo` database (never synced), settings via `parseSettings` in `@capacitor/preferences`, the Supabase session in preferences (`sync-session:*`), first-sync backups via `@capacitor/filesystem` (`Directory.Data/backups`). Auto sync 3 s after start and every 5 minutes. Backups and reminders say they aren't on Android yet.
+- `sqlite-connection.ts`: `SqlConnection` over `@capacitor-community/sqlite`; the plugin's own transactions are off (`transaction = false`) because `createDriver` runs BEGIN / COMMIT.
+- `android-api.test.ts` runs in Node with the plugins mocked (SQLite through `nodeConnection`), so it's in `tsconfig.node.json` and may import `node:*`.
+- Emulator check: `~/Library/Android/sdk/emulator/emulator -avd Pixel8_API34 -no-window`, `adb install -r release/android/tally-debug.apk`, `adb shell am start -n com.deynerhiguera.tally/.MainActivity`, `adb exec-out screencap -p > shot.png`.
+- New native plugin → install as a devDependency, `npx cap sync android`. Gradle needs JDK 21.
+
 ### Cloud sync (Supabase)
 
 - Local-first: every device keeps its own SQLite and works offline; Supabase is only the hub. One generic cloud table, `tally_rows` (`kind`, `key`, jsonb `data`, `changed_at`, `device_id`, `deleted_at`, server `synced_at`), created by `supabase/migrations/20261226120000_tally_sync.sql` (idempotent). The Supabase CLI is a devDependency: `npx supabase login`, `npx supabase link --project-ref <ref>` (asks for the database password), `npx supabase db push --dry-run`, then `npx supabase db push`. A cloud schema change is a new file in `supabase/migrations`, never an edit to a pushed one. `supabase/.temp` (link state) is gitignored. RLS: `user_id = auth.uid()`; no delete policy. `tally_push_rows(rows)` upserts and keeps the newer version; `tally_server_time()` for the clock-skew warning.
 - `src/shared/sync` (pure, 100% coverage): `tables.ts` (`SYNC_KINDS` in push/apply order, `SYNC_TABLES`: key + data columns per local table), `rows.ts` (`SyncRow`, `rowKey`, `compareVersions`: later `changedAt`, ties by larger `deviceId`), `merge.ts` (`rowsToApply`, `settleFocus`: one open focus after a pull, like `setFocus`), `status.ts` (`summarizeUpload` dry run, pull cursor with a 60 s overlap, `clockSkewWarning`, `syncErrorMessage`), `wire.ts` (`toWire` / `fromWire`, which skips unknown kinds from newer apps).
-- `src/shared/store/sync-store.ts`: `SyncStore` (dirty rows, `markPushed`, `versions`, `apply` in one transaction with deferred foreign keys, `sync_state`: device_id, user_id, pull_cursor, last_sync_at, first_upload_done). `src/main/sync`: `SyncService` (pull → merge → push, one at a time; `auto` syncs skip quietly), `createSupabaseRemote` (supabase-js, bundled as a devDependency), `EncryptedFileStorage` (session in `userData/sync-session.bin` via `safeStorage`), `MemoryCloud` (in-memory cloud with the server rules, for two-device tests).
+- `src/shared/cloud`: `SyncService` (pull → merge → push, one at a time; `auto` syncs skip quietly) and `createSupabaseRemote` (supabase-js, bundled as a devDependency; session storage is a `SessionStorage` interface).
+- `src/shared/store/sync-store.ts`: `SyncStore` (dirty rows, `markPushed`, `versions`, `apply` in one transaction with deferred foreign keys, `sync_state`: device_id, user_id, pull_cursor, last_sync_at, first_upload_done). `src/main/sync`: `EncryptedFileStorage` (session in `userData/sync-session.bin` via `safeStorage`), `MemoryCloud` (in-memory cloud with the server rules, for two-device tests).
 - Local writes are stamped by migration 9 triggers (a write that doesn't set `changed_at` is local → new stamp, `dirty = 1`); pulled rows are written with their own version and `dirty = 0`. Stamps never go backwards (`max(now, old + 1)`).
 - First upload into an account: `previewFirstUpload` writes `backups/before-first-sync-*.json` and returns counts per table; `syncNow('run it')` (`FIRST_UPLOAD_CONFIRMATION`) is required while this device has rows the account never received. A device with nothing to upload just pulls. Changing the project or account resets cursor and first-upload state.
 - Auto sync: 5 s after start, then every 5 minutes (`index.ts`). After a sync the main process sends `RendererEvent.syncChanged` with `dataChanged`; `Layout` bumps `useDataVersion()`, which display pages add to their load effects (forms don't, so a sync never wipes a draft).
@@ -233,6 +243,8 @@ npm run typecheck      # tsc for node (main/preload/shared) and web (renderer) p
 npm run lint           # eslint
 npm run format:check   # prettier (npm run format to fix)
 npm run install:mac    # build → ad-hoc sign → strip quarantine → replace /Applications/Tally.app
+npm run android:apk    # debug APK → release/android/tally-debug.apk (JDK: Android Studio's jbr unless JAVA_HOME)
+npm run android:dev    # build + install + open on a USB phone or a running emulator
 ```
 
 Run lint, format:check, typecheck and tests before every push; CI runs the same on every PR.
