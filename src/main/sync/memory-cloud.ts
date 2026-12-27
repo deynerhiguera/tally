@@ -1,5 +1,5 @@
 import { isNewer, versionKey, type SyncRow } from '@shared/sync/rows'
-import type { PullResult, SyncAccount, SyncRemote } from './supabase-remote'
+import type { PullResult, SyncAccount, SyncRemote } from '@shared/cloud/supabase-remote'
 
 type StoredRow = SyncRow & { syncedAt: string }
 

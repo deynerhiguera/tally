@@ -1,8 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { SyncConfig } from '@shared/api/tally-api'
-import type { SyncRow } from '@shared/sync/rows'
-import { fromWire, toWire } from '@shared/sync/wire'
-import type { EncryptedFileStorage } from './session-storage'
+import type { SyncConfig } from '../api/tally-api'
+import type { SyncRow } from '../sync/rows'
+import { fromWire, toWire } from '../sync/wire'
+
+/** Where supabase-js keeps the session: an encrypted file on the Mac, app preferences on Android. */
+export interface SessionStorage {
+  getItem(key: string): string | null | Promise<string | null>
+  setItem(key: string, value: string): void | Promise<void>
+  removeItem(key: string): void | Promise<void>
+  /** Forgets everything stored, after signing out. */
+  clear(): void | Promise<void>
+}
 
 /** A signed-in account. */
 export interface SyncAccount {
@@ -50,7 +58,7 @@ function check<T>(result: { data: T; error: { message: string; status?: number; 
 }
 
 /** Talks to the user's own Supabase project with the anon key; row level security scopes every row to them. */
-export function createSupabaseRemote(config: SyncConfig, storage: EncryptedFileStorage): SyncRemote {
+export function createSupabaseRemote(config: SyncConfig, storage: SessionStorage): SyncRemote {
   const client: SupabaseClient = createClient(config.url, config.anonKey, {
     auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   })
@@ -70,7 +78,7 @@ export function createSupabaseRemote(config: SyncConfig, storage: EncryptedFileS
 
     async signOut() {
       await client.auth.signOut({ scope: 'local' })
-      storage.clear()
+      await storage.clear()
     },
 
     async pull(since) {

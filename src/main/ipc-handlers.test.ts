@@ -16,7 +16,7 @@ import { DataSources } from './data-sources'
 import { SettingsStore } from './settings-store'
 import { createIpcHandlers, type IpcHandler } from './ipc-handlers'
 import { MemoryCloud } from './sync/memory-cloud'
-import { SyncService } from './sync/sync-service'
+import { SyncService } from '@shared/cloud/sync-service'
 
 let handlers: Record<IpcChannelName, IpcHandler>
 /** Async like `ipcMain.handle`: a handler that throws while parsing rejects. */
@@ -50,7 +50,9 @@ beforeEach(async () => {
       isDemo: () => sources.isDemo(),
       settings,
       createRemote: () => remote,
-      clearSession: () => (remote.signedIn = null),
+      clearSession: () => {
+        remote.signedIn = null
+      },
       writeBackup: () => backup.writeSafetyCopy('before-first-sync'),
       onChanged: () => undefined,
     }),
