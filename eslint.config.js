@@ -6,7 +6,7 @@ import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
 export default tseslint.config(
-  { ignores: ['out', 'dist', 'release', 'coverage', 'node_modules'] },
+  { ignores: ['out', 'dist', 'release', 'coverage', 'node_modules', 'android'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
@@ -31,6 +31,30 @@ export default tseslint.config(
     },
   },
   {
+    // The Android build: the renderer plus Capacitor plugins, in the phone's WebView.
+    files: ['src/android/**/*.ts'],
+    languageOptions: { globals: globals.browser },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['electron', 'electron/*', 'node:*'],
+              message: 'src/android runs in the WebView: no Electron or Node.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Android tests run in Node with the plugins faked (SQLite through node:sqlite).
+    files: ['src/android/**/*.test.ts'],
+    languageOptions: { globals: globals.node },
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
     files: ['src/shared/**/*.ts'],
     rules: {
       // Domain and shared code must run anywhere (web, mobile, tests).
@@ -53,6 +77,7 @@ export default tseslint.config(
       'src/mcp/**/*.ts',
       'src/preload/**/*.ts',
       '*.config.{js,ts}',
+      'vite.android.config.ts',
       'scripts/**/*.{js,ts}',
     ],
     languageOptions: { globals: globals.node },

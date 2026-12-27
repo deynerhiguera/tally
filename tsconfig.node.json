@@ -8,9 +8,14 @@
   "include": [
     "electron.vite.config.ts",
     "vitest.config.ts",
+    "vite.android.config.ts",
+    "capacitor.config.ts",
     "src/main/**/*",
     "src/mcp/**/*",
     "src/preload/**/*",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "src/android/android-api.ts",
+    "src/android/sqlite-connection.ts",
+    "src/android/**/*.test.ts"
   ]
 }
