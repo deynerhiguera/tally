@@ -70,14 +70,14 @@ export function syncErrorMessage(failure: SyncFailure): string {
     return 'Your session expired or the anon key is wrong. Sign in again.'
   }
   if (failure.code === '42501' || /row-level security/i.test(message)) {
-    return 'Supabase refused the rows (row level security). Run supabase/schema.sql again.'
+    return 'Supabase refused the rows (row level security). Run `npx supabase db push` again.'
   }
   if (
     failure.code === '42P01' ||
     failure.code === 'PGRST202' ||
     /does not exist|could not find/i.test(message)
   ) {
-    return 'The Tally tables are missing in Supabase. Run supabase/schema.sql in the SQL editor.'
+    return 'The Tally tables are missing in Supabase. Run `npx supabase db push`.'
   }
   return message === '' ? 'Sync failed.' : `Sync failed: ${message}`
 }

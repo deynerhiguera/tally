@@ -1,5 +1,6 @@
--- Tally cloud sync: run this once in the Supabase SQL editor (Project → SQL Editor → New query).
--- It is safe to run again: every statement is idempotent.
+-- Tally cloud sync: the cloud table, row level security and the push function.
+-- Applied with `npx supabase db push` (see supabase/README.md). Every statement is idempotent,
+-- so it can also be pasted into the SQL editor. Never edit it once pushed: add a new migration.
 --
 -- Local-first: the Mac and phone apps keep their own SQLite and work offline. This table is
 -- only the sync hub. Every row of every synced local table (habits, logs, weekly reviews,

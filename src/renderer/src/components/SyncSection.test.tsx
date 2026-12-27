@@ -54,7 +54,7 @@ describe('Cloud sync settings', () => {
     const { sync } = fakeSync({ ...signedOut, url: null })
     renderApp('/settings', createMemoryRepository(), { sync })
     await userEvent.type(await panel().findByLabelText('Project URL'), 'https://abc.supabase.co')
-    await userEvent.type(panel().getByLabelText('Anon key'), 'anon-key-0123456789-abcdef')
+    await userEvent.type(panel().getByLabelText('Publishable key'), 'anon-key-0123456789-abcdef')
     await userEvent.click(panel().getByRole('button', { name: 'Save project' }))
     expect(sync.configure).toHaveBeenCalledWith({
       url: 'https://abc.supabase.co',

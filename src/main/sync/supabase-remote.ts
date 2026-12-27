@@ -23,7 +23,7 @@ export interface SyncRemote {
   signOut(): Promise<void>
   /** Rows written by any device after `since` (a server stamp), or all of them when null. */
   pull(since: string | null): Promise<PullResult>
-  /** Upserts rows; the server keeps whichever version is newer (see supabase/schema.sql). */
+  /** Upserts rows; the server keeps whichever version is newer (see supabase/migrations). */
   push(rows: readonly SyncRow[]): Promise<void>
   /** The server's clock, to warn about a device clock that is off. */
   serverTime(): Promise<string>

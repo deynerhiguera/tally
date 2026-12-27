@@ -185,12 +185,12 @@ function ProjectForm({
         />
       </label>
       <label className="field">
-        <span>Anon key</span>
+        <span>Publishable key</span>
         <input type="password" value={anonKey} onChange={(e) => setAnonKey(e.target.value)} required />
       </label>
       <p className="muted">
-        In Supabase: Project Settings → API. Use the anon (public) key, never the service key. Run
-        supabase/schema.sql in the SQL editor first.
+        In Supabase: Project Settings → API Keys. Use the publishable (or legacy anon) key, never the secret
+        or service key. Push the Tally migrations first (npx supabase db push).
       </p>
       <div className="button-row">
         {onCancel && (

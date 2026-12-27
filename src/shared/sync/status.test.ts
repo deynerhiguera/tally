@@ -60,10 +60,12 @@ describe('syncErrorMessage', () => {
     expect(syncErrorMessage({ status: 401 })).toMatch(/Sign in again/)
     expect(syncErrorMessage({ message: 'Invalid API key' })).toMatch(/anon key/)
     expect(syncErrorMessage({ code: '42501' })).toMatch(/row level security/)
-    expect(syncErrorMessage({ message: 'new row violates row-level security policy' })).toMatch(/schema.sql/)
+    expect(syncErrorMessage({ message: 'new row violates row-level security policy' })).toMatch(/db push/)
     expect(syncErrorMessage({ code: 'PGRST202' })).toMatch(/tables are missing/)
     expect(syncErrorMessage({ code: '42P01' })).toMatch(/tables are missing/)
-    expect(syncErrorMessage({ message: 'relation "tally_rows" does not exist' })).toMatch(/SQL editor/)
+    expect(syncErrorMessage({ message: 'relation "tally_rows" does not exist' })).toMatch(
+      /tables are missing/,
+    )
   })
 
   it('falls back to the raw message', () => {

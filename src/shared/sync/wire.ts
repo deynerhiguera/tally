@@ -1,7 +1,7 @@
 import type { SyncRow, SyncValue } from './rows'
 import { SYNC_KINDS, type SyncKind } from './tables'
 
-/** A row as the cloud table stores it (`tally_rows`, see supabase/schema.sql). */
+/** A row as the cloud table stores it (`tally_rows`, see supabase/migrations). */
 export interface WireRow {
   kind: string
   key: string

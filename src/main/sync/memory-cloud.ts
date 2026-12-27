@@ -5,7 +5,7 @@ type StoredRow = SyncRow & { syncedAt: string }
 
 /**
  * An in-memory stand-in for the Supabase project, for tests: one shared table with the same
- * rules as supabase/schema.sql (`tally_push_rows` keeps the newer version; `synced_at` is the
+ * rules as supabase/migrations (`tally_push_rows` keeps the newer version; `synced_at` is the
  * server's clock, ticking forward on every write). Each device gets its own `remote()`.
  */
 export class MemoryCloud {

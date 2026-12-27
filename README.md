@@ -136,9 +136,14 @@ You only need to do this once per install.
 
 Tally can sync this Mac with the Tally phone app (coming next) through **your own** free [Supabase](https://supabase.com) project. It stays local-first: each device keeps its own database and works offline, and Supabase only passes changes between them. When two devices edit the same thing, the newest edit wins. Deleted items stay deleted everywhere.
 
-1. Create a Supabase project. In **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql). It creates one table, protected by row level security, so each account only ever sees its own rows.
+1. Create a Supabase project, then push Tally's [migrations](supabase/migrations) with the Supabase CLI (installed with `npm install`). They create one table, protected by row level security, so each account only ever sees its own rows:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-ref>   # asks for the database password
+   npx supabase db push
+   ```
 2. In **Authentication → Users**, add a user with an email and password (Tally only signs in, it doesn't sign up).
-3. In Tally, open **Settings → Cloud sync**. Paste the project URL and the **anon** key from **Project Settings → API**. Never paste the service key. Then sign in.
+3. In Tally, open **Settings → Cloud sync**. Paste the project URL and the **publishable** key (or the legacy **anon** key) from **Project Settings → API Keys**. Never paste the secret or service key. Then sign in.
 4. The first sync uploads your data, so Tally asks first:
    - It saves a backup to `~/Library/Application Support/Tally/backups/`.
    - It shows how many rows of each kind will be uploaded.
