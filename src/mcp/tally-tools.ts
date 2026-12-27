@@ -52,7 +52,7 @@ import {
 import { comebacks, missedTwiceRuns, missState, missUnit } from '@shared/domain/miss-twice'
 import { bestStreak, currentStreak, effortBreakdown, streakUnit, successRate } from '@shared/domain/stats'
 import { formatMinutesFromGoal, minutesFromGoal } from '@shared/domain/time'
-import type { HabitStore } from '../main/db/habit-store'
+import type { HabitStore } from '@shared/store/habit-store'
 import type { DataSourceName, WithStore } from './store-access'
 
 /** One MCP tool: its schema, how Claude should treat it, and what it does. */
@@ -63,7 +63,7 @@ export interface TallyTool {
   inputSchema: z.ZodRawShape
   /** True when the tool only reads data. */
   readOnly: boolean
-  run(args: Record<string, unknown>): unknown
+  run(args: Record<string, unknown>): Promise<unknown>
 }
 
 const dateArg = z
@@ -307,9 +307,9 @@ function withWeekStats(review: WeeklyReview, habits: Habit[], logs: HabitLog[], 
 }
 
 /** Errors go back to Claude as a tool error with the message, never as a crash. */
-export function toToolResult(tool: TallyTool, args: Record<string, unknown>) {
+export async function toToolResult(tool: TallyTool, args: Record<string, unknown>) {
   try {
-    const result = tool.run(args)
+    const result = await tool.run(args)
     return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -321,9 +321,10 @@ export function toToolResult(tool: TallyTool, args: Record<string, unknown>) {
 export function createTallyTools(withStore: WithStore, now: () => Date = () => new Date()): TallyTool[] {
   const today = () => logicalDateOf(now())
   const dateOr = (value: unknown) => (value === undefined ? today() : parseDate(value))
-  const read = <T>(fn: (store: HabitStore, source: DataSourceName) => T) =>
-    withStore((store, source) => ({ dataSource: source, ...fn(store, source) }))
-  const find = (store: HabitStore, query: unknown) => resolveHabit(store.listHabits(), String(query))
+  const read = <T>(fn: (store: HabitStore, source: DataSourceName) => Promise<T>) =>
+    withStore(async (store, source) => ({ dataSource: source, ...(await fn(store, source)) }))
+  const find = async (store: HabitStore, query: unknown) =>
+    resolveHabit(await store.listHabits(), String(query))
 
   return [
     {
@@ -334,12 +335,11 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { date: dateArg.optional() },
       readOnly: true,
       run: (args) =>
-        read((store) => {
+        read(async (store) => {
           const date = dateOr(args['date'])
           const current = today()
-          const logs = store.listLogsInRange(addDays(date, -31), date)
-          const habits = store
-            .listHabits()
+          const logs = await store.listLogsInRange(addDays(date, -31), date)
+          const habits = (await store.listHabits())
             .filter((habit) => isActiveOn(habit, date))
             .map((habit) => {
               const index = indexLogs(logs.filter((log) => log.habitId === habit.id))
@@ -377,9 +377,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: true,
       run: (args) =>
-        read((store) => ({
-          habits: store
-            .listHabits()
+        read(async (store) => ({
+          habits: (await store.listHabits())
             .filter((habit) => args['includeArchived'] === true || habit.archivedDate === undefined)
             .map(summarizeHabit),
         })),
@@ -401,14 +400,14 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: true,
       run: (args) =>
-        read((store) => {
-          const habit = find(store, args['habit'])
+        read(async (store) => {
+          const habit = await find(store, args['habit'])
           const current = today()
           const end =
             habit.archivedDate !== undefined && habit.archivedDate <= current
               ? addDays(habit.archivedDate, -1)
               : current
-          const logs = store.listLogsForHabit(habit.id)
+          const logs = await store.listLogsForHabit(habit.id)
           const index = indexLogs(logs)
           const days = typeof args['days'] === 'number' ? args['days'] : 14
           const since = addDays(end, -(days - 1))
@@ -434,17 +433,17 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { from: dateArg, to: dateArg, habit: habitArg.optional() },
       readOnly: true,
       run: (args) =>
-        read((store) => {
+        read(async (store) => {
           const from = parseDate(args['from'], 'from')
           const to = parseDate(args['to'], 'to')
           if (from > to) throw new InvalidInputError('from must be on or before to.')
           if (addDays(from, 365) < to) throw new InvalidInputError('Ask for at most 366 days at a time.')
-          const habits = store.listHabits()
+          const habits = await store.listHabits()
           const only = args['habit'] === undefined ? undefined : resolveHabit(habits, String(args['habit']))
           const names = new Map(habits.map((habit) => [habit.id, habit.name]))
-          const logs: HabitLog[] = store
-            .listLogsInRange(from, to)
-            .filter((log) => only === undefined || log.habitId === only.id)
+          const logs: HabitLog[] = (await store.listLogsInRange(from, to)).filter(
+            (log) => only === undefined || log.habitId === only.id,
+          )
           return { from, to, logs: logs.map((log) => ({ ...log, habit: names.get(log.habitId) })) }
         }),
     },
@@ -459,29 +458,28 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: true,
       run: (args) =>
-        read((store) => {
+        read(async (store) => {
           const current = today()
           const to = args['to'] === undefined ? current : parseDate(args['to'], 'to')
           const from = args['from'] === undefined ? addDays(to, -29) : parseDate(args['from'], 'from')
           if (from > to) throw new InvalidInputError('from must be on or before to.')
           if (addDays(from, 365) < to) throw new InvalidInputError('Ask for at most 366 days at a time.')
-          const scored = store
-            .listHabits()
-            .filter(
-              (habit) =>
-                habit.archivedDate === undefined &&
-                habit.startDate <= to &&
-                !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
-            )
-          const results = scored.map((habit) => {
-            const index = indexLogs(store.listLogsForHabit(habit.id))
-            return {
+          const scored = (await store.listHabits()).filter(
+            (habit) =>
+              habit.archivedDate === undefined &&
+              habit.startDate <= to &&
+              !(habit.target.type === 'DAILY_SCALE' && !habit.target.rule),
+          )
+          const results = []
+          for (const habit of scored) {
+            const index = indexLogs(await store.listLogsForHabit(habit.id))
+            results.push({
               habit,
               runs: missedTwiceRuns(habit, index, from, to, current),
               comebacks: comebacks(habit, index, from, to, current),
               state: missState(habit, index, current),
-            }
-          })
+            })
+          }
           return {
             from,
             to,
@@ -525,8 +523,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           const date = dateOr(args['date'])
           if (date > today()) throw new InvalidInputError('You can only log today or past days.')
           if (!isActiveOn(habit, date)) {
@@ -535,8 +533,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             )
           }
           const value = logValueFor(habit, args)
-          store.setLog({ habitId: habit.id, date, value })
-          const index = indexLogs(store.listLogsForHabit(habit.id))
+          await store.setLog({ habitId: habit.id, date, value })
+          const index = indexLogs(await store.listLogsForHabit(habit.id))
           const progress = progressOn(habit, index, date)
           return {
             dataSource: source,
@@ -555,10 +553,10 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { habit: habitArg, date: dateArg.optional() },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           const date = dateOr(args['date'])
-          store.clearLog(habit.id, date)
+          await store.clearLog(habit.id, date)
           return { dataSource: source, habit: habit.name, date, cleared: true }
         }),
     },
@@ -582,11 +580,11 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
+        withStore(async (store, source) => {
           const target = args['target'] as { type?: string } | undefined
           const kind = args['kind'] ?? (target?.type?.endsWith('_LIMIT') ? 'BREAK' : 'BUILD')
           const input = parseHabitInput({ ...args, kind, startDate: args['startDate'] ?? today() })
-          return { dataSource: source, created: summarizeHabit(store.createHabit(input)) }
+          return { dataSource: source, created: summarizeHabit(await store.createHabit(input)) }
         }),
     },
     {
@@ -608,8 +606,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           const changes = Object.fromEntries(
             [
               'name',
@@ -624,7 +622,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             ].flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])),
           )
           const input = parseHabitInput({ ...habitInputFrom(habit), ...changes })
-          return { dataSource: source, updated: summarizeHabit(store.updateHabit(habit.id, input)) }
+          return { dataSource: source, updated: summarizeHabit(await store.updateHabit(habit.id, input)) }
         }),
     },
     {
@@ -640,18 +638,18 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
+        withStore(async (store, source) => {
           const weekStart = weekStartOf(dateOr(args['week']))
           if (weekStart > weekStartOf(today()))
             throw new InvalidInputError('You can only review this week or past weeks.')
-          const saved = store.listReviews().find((review) => review.weekStart === weekStart)
+          const saved = (await store.listReviews()).find((review) => review.weekStart === weekStart)
           const changes = Object.fromEntries(
             ['committed', 'missedTwice', 'needsChange'].flatMap((key) =>
               args[key] === undefined ? [] : [[key, args[key]]],
             ),
           )
           const review = parseWeeklyReview({ ...saved, weekStart, ...changes })
-          store.saveReview(review)
+          await store.saveReview(review)
           return isEmptyReview(review)
             ? { dataSource: source, weekStart, deleted: true }
             : { dataSource: source, saved: review }
@@ -669,21 +667,20 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: true,
       run: (args) =>
-        read((store) => {
+        read(async (store) => {
           const from = args['from'] === undefined ? undefined : parseDate(args['from'], 'from')
           const to = args['to'] === undefined ? undefined : parseDate(args['to'], 'to')
           const limit = typeof args['limit'] === 'number' ? args['limit'] : 8
-          const reviews = store
-            .listReviews()
+          const reviews = (await store.listReviews())
             .filter(
               (review) =>
                 (from === undefined || addDays(review.weekStart, 6) >= from) &&
                 (to === undefined || review.weekStart <= to),
             )
             .slice(0, limit)
-          const habits = store.listHabits()
+          const habits = await store.listHabits()
           const first = habits.map((habit) => habit.startDate).sort()[0]
-          const logs = first === undefined ? [] : store.listLogsInRange(first, today())
+          const logs = first === undefined ? [] : await store.listLogsInRange(first, today())
           return { reviews: reviews.map((review) => withWeekStats(review, habits, logs, today())) }
         }),
     },
@@ -695,15 +692,15 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: {},
       readOnly: true,
       run: () =>
-        read((store) => {
-          const state = store.getFocus()
+        read(async (store) => {
+          const state = await store.getFocus()
           const current = today()
-          const habits = store.listHabits()
+          const habits = await store.listHabits()
           const name = (id: string | undefined) => habits.find((habit) => habit.id === id)?.name ?? null
           const focusHabit = habits.find((habit) => habit.id === state.current?.habitId)
           let focus = null
           if (state.current && focusHabit) {
-            const index = indexLogs(store.listLogsForHabit(focusHabit.id))
+            const index = indexLogs(await store.listLogsForHabit(focusHabit.id))
             const progress = focusProgress(focusHabit, index, state.current, current)
             focus = {
               habit: focusHabit.name,
@@ -742,11 +739,11 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { habit: habitArg, startDate: dateArg.optional() },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           const startDate = dateOr(args['startDate'])
           if (startDate > today()) throw new InvalidInputError('The focus can start today at the latest.')
-          store.setFocus(habit.id, startDate)
+          await store.setFocus(habit.id, startDate)
           return { dataSource: source, focus: { habit: habit.name, startDate } }
         }),
     },
@@ -767,9 +764,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
+        withStore(async (store, source) => {
           const current = today()
-          const state = store.getFocus()
+          const state = await store.getFocus()
           const due = state.current ? pendingFocusDecision(state.current, state.decisions, current) : null
           const month = args['month'] ?? due
           if (month === null) {
@@ -781,10 +778,10 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             decision: FOCUS_DECISIONS.find((d) => d === decision),
             note: args['note'],
             date: current,
-            ...(args['newHabit'] !== undefined && { newHabitId: find(store, args['newHabit']).id }),
+            ...(args['newHabit'] !== undefined && { newHabitId: (await find(store, args['newHabit'])).id }),
           })
-          store.decideFocus(input)
-          const next = store.getFocus().current
+          await store.decideFocus(input)
+          const next = (await store.getFocus()).current
           return {
             dataSource: source,
             decided: {
@@ -792,7 +789,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
               decision: input.decision,
               ...(input.note && { note: input.note }),
             },
-            focusHabit: store.listHabits().find((habit) => habit.id === next?.habitId)?.name ?? null,
+            focusHabit: (await store.listHabits()).find((habit) => habit.id === next?.habitId)?.name ?? null,
           }
         }),
     },
@@ -804,11 +801,15 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { year: goalFields.year.optional() },
       readOnly: true,
       run: (args) =>
-        read((store) => {
+        read(async (store) => {
           const current = today()
           const year = (args['year'] as number | undefined) ?? defaultGoalYear(current)
-          const { goals, rules } = store.listGoals()
-          const habits = store.listHabits()
+          const { goals, rules } = await store.listGoals()
+          const habits = await store.listHabits()
+          const logsOf = new Map<string, HabitLog[]>()
+          for (const habit of habits) {
+            if (habit.goalId !== undefined) logsOf.set(habit.id, await store.listLogsForHabit(habit.id))
+          }
           return {
             year,
             funded: `${fundedCount(goals, year)} of ${MAX_FUNDED_GOALS_PER_YEAR}`,
@@ -819,7 +820,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
                 habits: habits
                   .filter((habit) => habit.goalId === goal.id)
                   .map((habit) => {
-                    const index = indexLogs(store.listLogsForHabit(habit.id))
+                    const index = indexLogs(logsOf.get(habit.id) ?? [])
                     return {
                       name: habit.name,
                       ...(habit.archivedDate !== undefined
@@ -846,13 +847,13 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
+        withStore(async (store, source) => {
           const input = parseGoalInput({
             ...args,
             difficulty: String(args['difficulty']).toUpperCase(),
             year: args['year'] ?? defaultGoalYear(today()),
           })
-          return { dataSource: source, created: store.createGoal(input) }
+          return { dataSource: source, created: await store.createGoal(input) }
         }),
     },
     {
@@ -871,8 +872,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const { id, ...saved } = resolveGoal(store.listGoals().goals, String(args['goal']))
+        withStore(async (store, source) => {
+          const { id, ...saved } = resolveGoal((await store.listGoals()).goals, String(args['goal']))
           const changes = Object.fromEntries(
             ['title', 'why', 'feeling', 'year', 'funded'].flatMap((key) =>
               args[key] === undefined ? [] : [[key, args[key]]],
@@ -881,7 +882,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           const difficulty =
             args['difficulty'] === undefined ? saved.difficulty : String(args['difficulty']).toUpperCase()
           const input = parseGoalInput({ ...saved, ...changes, difficulty })
-          return { dataSource: source, updated: store.updateGoal(id, input) }
+          return { dataSource: source, updated: await store.updateGoal(id, input) }
         }),
     },
     {
@@ -892,9 +893,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { goal: z.string().min(1).describe('Goal id, title or a unique part of the title.') },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const goal = resolveGoal(store.listGoals().goals, String(args['goal']))
-          store.deleteGoal(goal.id)
+        withStore(async (store, source) => {
+          const goal = resolveGoal((await store.listGoals()).goals, String(args['goal']))
+          await store.deleteGoal(goal.id)
           return { dataSource: source, deleted: { id: goal.id, title: goal.title, year: goal.year } }
         }),
     },
@@ -913,12 +914,12 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           const goal =
-            args['goal'] === null ? null : resolveGoal(store.listGoals().goals, String(args['goal']))
+            args['goal'] === null ? null : resolveGoal((await store.listGoals()).goals, String(args['goal']))
           const input = parseHabitInput({ ...habitInputFrom(habit), goalId: goal?.id ?? null })
-          store.updateHabit(habit.id, input)
+          await store.updateHabit(habit.id, input)
           return { dataSource: source, habit: habit.name, goal: goal ? goal.title : null }
         }),
     },
@@ -942,8 +943,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const goal = resolveGoal(store.listGoals().goals, String(args['goal']))
+        withStore(async (store, source) => {
+          const goal = resolveGoal((await store.listGoals()).goals, String(args['goal']))
           const input = parseGoalRuleInput({
             ifText: args['if'],
             thenText: args['then'],
@@ -952,7 +953,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           return {
             dataSource: source,
             goal: goal.title,
-            added: ruleSummary(store.addGoalRule(goal.id, input)),
+            added: ruleSummary(await store.addGoalRule(goal.id, input)),
           }
         }),
     },
@@ -963,8 +964,8 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { rule: z.string().min(1).describe('Rule id.') },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          store.deleteGoalRule(String(args['rule']))
+        withStore(async (store, source) => {
+          await store.deleteGoalRule(String(args['rule']))
           return { dataSource: source, removed: String(args['rule']) }
         }),
     },
@@ -976,11 +977,11 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { habit: habitArg, date: dateArg.optional() },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
           return {
             dataSource: source,
-            archived: summarizeHabit(store.archiveHabit(habit.id, dateOr(args['date']))),
+            archived: summarizeHabit(await store.archiveHabit(habit.id, dateOr(args['date']))),
           }
         }),
     },
@@ -991,9 +992,9 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
       inputSchema: { habit: habitArg },
       readOnly: false,
       run: (args) =>
-        withStore((store, source) => {
-          const habit = find(store, args['habit'])
-          return { dataSource: source, unarchived: summarizeHabit(store.unarchiveHabit(habit.id)) }
+        withStore(async (store, source) => {
+          const habit = await find(store, args['habit'])
+          return { dataSource: source, unarchived: summarizeHabit(await store.unarchiveHabit(habit.id)) }
         }),
     },
   ]

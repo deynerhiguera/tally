@@ -39,7 +39,7 @@ export interface IpcDeps {
   backup: BackupService
   preferences: PreferencesService
   /** Shows the reminder notification now. */
-  testReminder: () => void
+  testReminder: () => void | Promise<void>
   sync: SyncService
 }
 

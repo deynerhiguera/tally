@@ -4,7 +4,7 @@ import type { TraySummary } from './tray-summary'
 interface TrayDeps {
   /** Path to `trayTemplate.png`; the `@2x` file next to it is picked up automatically. */
   iconPath: string
-  summary(): TraySummary
+  summary(): Promise<TraySummary>
   /** "Friday, November 27" */
   dateLabel(): string
   openWindow(): void
@@ -29,8 +29,12 @@ export class TrayController {
     }
   }
 
+  /** Updates the title. Errors are ignored: the menu bar keeps its last title. */
   refresh(): void {
-    this.tray?.setTitle(this.deps.summary().title, { fontType: 'monospacedDigit' })
+    void this.deps
+      .summary()
+      .then(({ title }) => this.tray?.setTitle(title, { fontType: 'monospacedDigit' }))
+      .catch(() => undefined)
   }
 
   private create(): void {
@@ -38,15 +42,15 @@ export class TrayController {
     icon.setTemplateImage(true)
     const tray = new Tray(icon)
     tray.setToolTip('Tally')
-    const open = () => tray.popUpContextMenu(this.buildMenu())
+    const open = () => void this.buildMenu().then((menu) => tray.popUpContextMenu(menu))
     tray.on('click', open)
     tray.on('right-click', open)
     this.tray = tray
     this.refresh()
   }
 
-  private buildMenu(): Menu {
-    const { items } = this.deps.summary()
+  private async buildMenu(): Promise<Menu> {
+    const { items } = await this.deps.summary()
     const habitItems: MenuItemConstructorOptions[] =
       items.length === 0
         ? [{ label: 'No habits for today', enabled: false }]

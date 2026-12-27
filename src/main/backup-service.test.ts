@@ -7,7 +7,7 @@ import { BACKUP_SCHEMA_VERSION } from '@shared/api/backup'
 import { InvalidInputError } from '@shared/api/parse'
 import { BackupService, type FileDialogs } from './backup-service'
 import { openDatabase } from './db/database'
-import { HabitStore } from './db/habit-store'
+import { HabitStore } from '@shared/store/habit-store'
 
 let dir: string
 let store: HabitStore
@@ -20,22 +20,22 @@ const fakeDialogs: FileDialogs = {
 }
 const now = () => new Date('2026-11-27T10:00:00Z')
 
-beforeEach(() => {
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tally-backup-'))
-  store = new HabitStore(openDatabase(':memory:'), now)
+  store = new HabitStore(await openDatabase(':memory:'), now)
   dialogs = { save: null, open: null }
   service = new BackupService(() => store, fakeDialogs, join(dir, 'safety'), now)
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-function seed(target: HabitStore) {
-  const habit = target.createHabit({
+async function seed(target: HabitStore) {
+  const habit = await target.createHabit({
     name: 'Anki',
     kind: 'BUILD',
     target: { type: 'DAILY_CHECK' },
     startDate: '2026-11-01',
   })
-  target.setLog({ habitId: habit.id, date: '2026-11-20', value: { type: 'CHECK', done: true } })
+  await target.setLog({ habitId: habit.id, date: '2026-11-20', value: { type: 'CHECK', done: true } })
   return habit
 }
 
@@ -46,7 +46,7 @@ describe('BackupService', () => {
   })
 
   it('exports a readable, versioned JSON file', async () => {
-    seed(store)
+    await seed(store)
     dialogs.save = join(dir, 'backup.json')
     expect(await service.exportToFile()).toEqual({ saved: true, path: dialogs.save })
 
@@ -61,12 +61,12 @@ describe('BackupService', () => {
   })
 
   it('round-trips: export, then import into another database gives identical data', async () => {
-    seed(store)
+    await seed(store)
     dialogs.save = join(dir, 'backup.json')
     await service.exportToFile()
 
-    const otherStore = new HabitStore(openDatabase(':memory:'), now)
-    otherStore.createHabit({
+    const otherStore = new HabitStore(await openDatabase(':memory:'), now)
+    await otherStore.createHabit({
       name: 'Other',
       kind: 'BUILD',
       target: { type: 'DAILY_CHECK' },
@@ -85,13 +85,13 @@ describe('BackupService', () => {
       summary: { habits: 1, logs: 1, firstDate: '2026-11-20', lastDate: '2026-11-20' },
       current: { habits: 1, logs: 0 },
     })
-    other.confirmImport(preview?.token ?? '')
+    await other.confirmImport(preview?.token ?? '')
 
-    expect(otherStore.exportAll()).toEqual(store.exportAll())
+    expect(await otherStore.exportAll()).toEqual(await store.exportAll())
   })
 
   it('saves a safety copy of the current data before replacing it', async () => {
-    seed(store)
+    await seed(store)
     const file = join(dir, 'empty.json')
     writeFileSync(
       file,
@@ -106,9 +106,9 @@ describe('BackupService', () => {
     dialogs.open = file
 
     const preview = await service.pickImport()
-    const { safetyBackupPath } = service.confirmImport(preview?.token ?? '')
+    const { safetyBackupPath } = await service.confirmImport(preview?.token ?? '')
 
-    expect(store.exportAll()).toEqual({
+    expect(await store.exportAll()).toEqual({
       habits: [],
       logs: [],
       reviews: [],
@@ -122,9 +122,9 @@ describe('BackupService', () => {
   })
 
   it('keeps saved reviews when the backup has none, and replaces them when it has some', async () => {
-    seed(store)
+    await seed(store)
     const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' } as const
-    store.saveReview(review)
+    await store.saveReview(review)
     const file = join(dir, 'old.json')
     const old = { app: 'tally', schemaVersion: 5, exportedAt: now().toISOString(), habits: [], logs: [] }
     writeFileSync(file, JSON.stringify(old))
@@ -132,20 +132,20 @@ describe('BackupService', () => {
 
     let preview = await service.pickImport()
     expect(preview).toMatchObject({ summary: { reviews: null }, current: { reviews: 1 } })
-    service.confirmImport(preview?.token ?? '')
-    expect(store.listReviews()).toEqual([review])
+    await service.confirmImport(preview?.token ?? '')
+    expect(await store.listReviews()).toEqual([review])
 
     const other = { ...review, weekStart: '2026-11-16', committed: 'Gym' }
     writeFileSync(file, JSON.stringify({ ...old, schemaVersion: 6, reviews: [other] }))
     preview = await service.pickImport()
     expect(preview?.summary.reviews).toBe(1)
-    service.confirmImport(preview?.token ?? '')
-    expect(store.listReviews()).toEqual([other])
+    await service.confirmImport(preview?.token ?? '')
+    expect(await store.listReviews()).toEqual([other])
   })
 
   it('rejects invalid files without changing anything', async () => {
-    seed(store)
-    const before = store.exportAll()
+    await seed(store)
+    const before = await store.exportAll()
     dialogs.open = join(dir, 'broken.json')
 
     writeFileSync(dialogs.open, '{ not json')
@@ -163,7 +163,7 @@ describe('BackupService', () => {
     )
     await expect(service.pickImport()).rejects.toThrow('newer version of Tally')
 
-    expect(store.exportAll()).toEqual(before)
+    expect(await store.exportAll()).toEqual(before)
   })
 
   it('only confirms the import that was previewed', async () => {
@@ -180,8 +180,8 @@ describe('BackupService', () => {
     )
     const preview = await service.pickImport()
 
-    expect(() => service.confirmImport('other-token')).toThrow(InvalidInputError)
+    await expect(service.confirmImport('other-token')).rejects.toThrow(InvalidInputError)
     service.cancelImport()
-    expect(() => service.confirmImport(preview?.token ?? '')).toThrow('expired')
+    await expect(service.confirmImport(preview?.token ?? '')).rejects.toThrow('expired')
   })
 })
