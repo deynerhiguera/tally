@@ -153,7 +153,7 @@ After that, Tally syncs when it opens and every 5 minutes, and **Sync now** sync
 
 ## Android app
 
-The phone app is the same Tally (same screens, same rules, same database schema) wrapped with [Capacitor](https://capacitorjs.com). It keeps its own database on the phone, works offline, and syncs with the Mac through the Supabase project above. It's a first version: the phone layout, reminders and backups on the phone are still to come.
+The phone app is the same Tally (same screens, same rules, same database schema) wrapped with [Capacitor](https://capacitorjs.com). It keeps its own database on the phone, works offline, and syncs with the Mac through the Supabase project above. On a phone it has its own layout: Today, Month, Habits and Goals are bottom tabs, Review and Settings sit in the top bar, every screen is one column with big tap targets, and the Month grid opens on today and scrolls sideways. It syncs when it opens, when you come back to it, a couple of seconds after you log something, and every 5 minutes; pull down on any screen to sync right away. Reminders and backup files are still Mac only, so the phone's Settings leaves them out.
 
 ### Build the APK
 
@@ -268,8 +268,8 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Minimum versions, "never miss twice" and the weekly review
 - [x] Focus habit of the month and yearly goal cards
 - [x] Cloud sync through your own Supabase project
-- [x] Android app: first version (APK)
-- [ ] Phone layout, reminders and backups on Android
+- [x] Android app (APK) with a phone layout and pull to sync
+- [ ] Reminders and backups on Android
 
 ## License
 

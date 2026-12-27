@@ -4,6 +4,7 @@ import { isTimeOfDay } from '@shared/domain/time'
 import { useApi } from '../api/useApi'
 import { SyncSection } from '../components/SyncSection'
 import { useDemo } from '../api/useDemo'
+import { usePlatform } from '../api/usePlatform'
 import { errorMessage } from '../lib/errors'
 import { formatShortDate } from '../lib/format'
 
@@ -15,17 +16,19 @@ function formatExportedAt(iso: string): string {
 
 export function SettingsPage() {
   const preferences = usePreferences()
+  // Reminders, the menu bar and backup files are Mac features; the phone app hides them for now.
+  const mac = usePlatform() !== 'android'
   return (
     <section>
       <header className="page-header">
         <h1>Settings</h1>
       </header>
-      <ReminderSection {...preferences} />
-      <MissAlertSection {...preferences} />
-      <MenuBarSection {...preferences} />
+      {mac && <ReminderSection {...preferences} />}
+      {mac && <MissAlertSection {...preferences} />}
+      {mac && <MenuBarSection {...preferences} />}
       <DemoSection />
       <SyncSection />
-      <BackupSection />
+      {mac && <BackupSection />}
     </section>
   )
 }

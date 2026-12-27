@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { weekStartOf, type IsoDate } from '@shared/domain/date'
 import { evaluateDay, indexLogs } from '@shared/domain/evaluate'
@@ -58,6 +58,16 @@ export function MonthPage() {
       active = false
     }
   }, [api, from, last, dataVersion])
+
+  // When the grid is wider than the screen (the phone), start with today in view, not day 1.
+  const gridRef = useRef<HTMLDivElement>(null)
+  const loaded = habits !== null
+  useEffect(() => {
+    const grid = gridRef.current
+    const todayCol = grid?.querySelector<HTMLElement>('.is-today')
+    if (!grid || !todayCol || grid.scrollWidth <= grid.clientWidth) return
+    grid.scrollLeft = todayCol.offsetLeft + todayCol.offsetWidth - grid.clientWidth + 8
+  }, [loaded, first])
 
   const goTo = (next: YearMonth) =>
     setParams(compareMonths(next, currentMonth) === 0 ? {} : { month: formatMonthParam(next) })
@@ -150,7 +160,7 @@ export function MonthPage() {
           <Link to="/habits/new">Create a habit</Link>
         </div>
       ) : (
-        <div className="grid-scroll">
+        <div className="grid-scroll" ref={gridRef}>
           <table className="month-grid" aria-label={`Habits in ${formatMonthTitle(month)}`}>
             <thead>
               <tr>
@@ -178,7 +188,7 @@ export function MonthPage() {
                 'heading' in entry ? (
                   <tr key={`area-${entry.heading}`} className="area-row">
                     <th scope="colgroup" colSpan={days.length + 2}>
-                      {entry.heading}
+                      <span className="area-label">{entry.heading}</span>
                     </th>
                   </tr>
                 ) : (

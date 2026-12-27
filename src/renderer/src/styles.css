@@ -1179,6 +1179,12 @@ textarea {
   text-align: left;
 }
 
+/* Stays at the left edge while the grid scrolls sideways (phone). */
+.month-grid .area-label {
+  position: sticky;
+  left: 10px;
+}
+
 /* Minimum version */
 .minimum-version {
   font-size: 12px;
@@ -1523,4 +1529,280 @@ p.minimum-version {
 .goal-actions {
   margin-top: 14px;
   flex-wrap: wrap;
+}
+
+/* Phone layout (Android): top bar, bottom tabs, one column. The Mac window is never this narrow. */
+.layout.phone {
+  display: block;
+  min-height: 100vh;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar .brand {
+  padding: 0;
+  font-size: 20px;
+}
+
+.topbar .demo-badge {
+  align-self: center;
+  margin: 0;
+}
+
+.topbar-links {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.topbar-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.topbar-link.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px 8px env(safe-area-inset-bottom);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tab svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab.active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tab.active svg {
+  stroke-width: 2.3;
+}
+
+.pull-indicator {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    font-size: 15px;
+  }
+
+  body {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  .layout.phone .content {
+    padding: 16px 16px calc(80px + env(safe-area-inset-bottom));
+  }
+
+  h1 {
+    font-size: 26px;
+  }
+
+  /* Big tap targets */
+  button,
+  .button {
+    height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+  }
+
+  button.icon {
+    width: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select {
+    min-height: 44px;
+  }
+
+  .page-header {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  /* Today: name and status on one line, the control under them */
+  .today-row {
+    grid-template-columns: 1fr auto;
+    gap: 10px 12px;
+    padding: 14px;
+  }
+
+  .today-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .today-row .status {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  button.check {
+    width: 100%;
+  }
+
+  .counter,
+  .time-control,
+  .scale-control,
+  .control-with-note {
+    flex-wrap: wrap;
+  }
+
+  .scale {
+    flex: 1;
+  }
+
+  .scale button {
+    flex: 1;
+    width: auto;
+    min-width: 44px;
+  }
+
+  .scale-control .note,
+  .control-with-note .note {
+    width: 100%;
+  }
+
+  /* Month grid: narrower names, bigger cells; the grid scrolls sideways */
+  .month-grid .habit-col {
+    width: 112px;
+    min-width: 112px;
+    max-width: 112px;
+    padding: 0 8px;
+  }
+
+  .day-col {
+    min-width: 34px;
+  }
+
+  .cell button {
+    max-width: 32px;
+    height: 32px;
+    font-size: 10px;
+  }
+
+  /* Lists and forms take the full width */
+  .habit-form,
+  .sync-form,
+  .review-form,
+  .focus-decision-form {
+    max-width: none;
+  }
+
+  .history li,
+  .review-history li,
+  .rule-form,
+  .per-day-goals {
+    grid-template-columns: 1fr;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .habit-name,
+  .row-note,
+  .review-excerpt,
+  .review-table th,
+  .review-table td {
+    white-space: normal;
+  }
+
+  .review-table th,
+  .review-table td {
+    padding: 7px 8px;
+  }
+
+  /* Habits list: name and tags on top, the actions under them */
+  .habit-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .habit-info {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .habit-info .habit-name {
+    flex-basis: 100%;
+    font-size: 16px;
+  }
+
+  .row-actions {
+    justify-content: flex-end;
+  }
+
+  /* Settings: the switch goes under the explanation */
+  .toggle-row {
+    flex-direction: column;
+    gap: 12px;
+  }
 }

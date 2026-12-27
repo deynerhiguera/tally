@@ -2,7 +2,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nodeConnection } from '../main/db/database'
-import { createAndroidApi } from './android-api'
+import { SyncService } from '@shared/cloud/sync-service'
+import { createAndroidApi, SYNC_AFTER_CHANGE_MS } from './android-api'
 
 // The phone's plugins, replaced by in-memory fakes: SQLite through node:sqlite, preferences in a Map.
 const saved = vi.hoisted(() => new Map<string, string>())
@@ -22,6 +23,15 @@ vi.mock('@capacitor/preferences', () => ({
     keys: async () => ({ keys: [...saved.keys()] }),
   },
 }))
+const appListeners = vi.hoisted(() => new Map<string, () => void>())
+vi.mock('@capacitor/app', () => ({
+  App: {
+    addListener: async (event: string, listener: () => void) => {
+      appListeners.set(event, listener)
+      return { remove: async () => void appListeners.delete(event) }
+    },
+  },
+}))
 vi.mock('@capacitor/filesystem', () => ({
   Directory: { Data: 'DATA' },
   Encoding: { UTF8: 'utf8' },
@@ -37,7 +47,8 @@ const anki = {
 
 beforeEach(() => {
   saved.clear()
-  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] })
+  appListeners.clear()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
 })
 afterEach(() => vi.useRealTimers())
 
@@ -78,6 +89,31 @@ describe('createAndroidApi', () => {
       reminderTime: '07:30',
     })
     await expect(api.sync.syncNow()).rejects.toThrow('Sign in to sync.')
+  })
+
+  it('syncs on its own when the app comes back and shortly after a burst of changes', async () => {
+    const api = await createAndroidApi('1.0.0')
+    const syncNow = vi.spyOn(SyncService.prototype, 'syncNow').mockResolvedValue(await api.sync.status())
+    vi.advanceTimersByTime(3_000) // the sync on open
+    const opened = syncNow.mock.calls.length
+    const autoSyncs = () =>
+      syncNow.mock.calls.slice(opened).filter(([, options]) => options?.auto === true).length
+
+    appListeners.get('resume')?.()
+    expect(autoSyncs()).toBe(1)
+
+    const habit = await api.habits.create(anki)
+    await api.logs.set({ habitId: habit.id, date: '2026-11-20', value: { type: 'CHECK', done: true } })
+    await api.logs.clear(habit.id, '2026-11-20')
+    vi.advanceTimersByTime(SYNC_AFTER_CHANGE_MS - 1)
+    expect(autoSyncs()).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(autoSyncs()).toBe(2)
+
+    await api.habits.list()
+    vi.advanceTimersByTime(SYNC_AFTER_CHANGE_MS)
+    expect(autoSyncs()).toBe(2)
+    syncNow.mockRestore()
   })
 
   it("says what isn't on Android yet", async () => {

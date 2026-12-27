@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { FIRST_UPLOAD_CONFIRMATION, type FirstUploadPreview, type SyncStatus } from '@shared/api/tally-api'
 import { useApi } from '../api/useApi'
+import { usePlatform } from '../api/usePlatform'
 import { errorMessage } from '../lib/errors'
 
 function formatSyncedAt(iso: string): string {
@@ -13,6 +14,7 @@ function formatSyncedAt(iso: string): string {
  */
 export function SyncSection() {
   const api = useApi()
+  const phone = usePlatform() === 'android'
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -114,6 +116,7 @@ export function SyncSection() {
           <FirstUpload
             preview={preview}
             busy={busy}
+            device={phone ? 'phone' : 'Mac'}
             onPreview={() =>
               run(async () => {
                 setPreview(await api.sync.previewFirstUpload())
@@ -145,10 +148,18 @@ export function SyncSection() {
   return (
     <section className="panel" aria-label="Cloud sync">
       <h2>Cloud sync</h2>
-      <p className="muted">
-        Keeps this Mac and the Tally phone app in step through your own Supabase project. Your data stays on
-        this Mac too and works offline; Tally syncs when it opens and every 5 minutes. The newest edit wins.
-      </p>
+      {phone ? (
+        <p className="muted">
+          Keeps this phone and Tally on your Mac in step through your own Supabase project. Your data stays on
+          this phone too and works offline; Tally syncs when it opens, when you come back to it, right after a
+          change and every 5 minutes. Pull down on any screen to sync now. The newest edit wins.
+        </p>
+      ) : (
+        <p className="muted">
+          Keeps this Mac and the Tally phone app in step through your own Supabase project. Your data stays on
+          this Mac too and works offline; Tally syncs when it opens and every 5 minutes. The newest edit wins.
+        </p>
+      )}
       {body}
       {alerts}
     </section>
@@ -255,8 +266,10 @@ function FirstUpload({
   busy,
   onPreview,
   onUpload,
+  device,
 }: {
   preview: FirstUploadPreview | null
+  device: 'Mac' | 'phone'
   busy: boolean
   onPreview: () => void
   onUpload: (confirmation: string) => void
@@ -266,8 +279,8 @@ function FirstUpload({
     return (
       <div className="import-preview">
         <p>
-          The first sync uploads the data on this Mac to your Supabase project. Tally makes a backup and shows
-          what will be uploaded before anything leaves this Mac.
+          The first sync uploads the data on this {device} to your Supabase project. Tally makes a backup and
+          shows what will be uploaded before anything leaves this {device}.
         </p>
         <div className="button-row">
           <button type="button" onClick={onPreview} disabled={busy}>
