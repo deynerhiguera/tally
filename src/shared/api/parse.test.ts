@@ -12,6 +12,9 @@ import {
   parseGoalInput,
   parseGoalRuleInput,
   parseWeeklyReview,
+  parseSyncConfig,
+  parseCredentials,
+  parseOptionalText,
 } from './parse'
 
 const validInput = {
@@ -356,5 +359,44 @@ describe('parseGoalRuleInput', () => {
     ['a bad quarter', { ifText: 'a', thenText: 'b', quarter: 0 }],
   ])('rejects %s', (_, value) => {
     expect(() => parseGoalRuleInput(value)).toThrow(InvalidInputError)
+  })
+})
+
+describe('sync parsers', () => {
+  const anonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example'
+
+  it('accepts a Supabase project URL and anon key', () => {
+    expect(parseSyncConfig({ url: ' https://abc.supabase.co/ ', anonKey: ` ${anonKey} ` })).toEqual({
+      url: 'https://abc.supabase.co',
+      anonKey,
+    })
+  })
+
+  it('rejects other URLs and keys', () => {
+    expect(() => parseSyncConfig(null)).toThrow(InvalidInputError)
+    for (const url of ['http://abc.supabase.co', 'abc.supabase.co', 'https://abc.supabase.co/rest/v1', 7]) {
+      expect(() => parseSyncConfig({ url, anonKey })).toThrow(/Project URL/)
+    }
+    for (const key of ['short', 'has space '.repeat(5), 42]) {
+      expect(() => parseSyncConfig({ url: 'https://abc.supabase.co', anonKey: key })).toThrow(/anon/)
+    }
+  })
+
+  it('checks credentials', () => {
+    expect(parseCredentials(' me@example.com ', 'secret1')).toEqual({
+      email: 'me@example.com',
+      password: 'secret1',
+    })
+    expect(() => parseCredentials('me', 'secret1')).toThrow(/email/)
+    expect(() => parseCredentials(1, 'secret1')).toThrow(/email/)
+    expect(() => parseCredentials('me@example.com', '123')).toThrow(/Password/)
+    expect(() => parseCredentials('me@example.com', null)).toThrow(/Password/)
+  })
+
+  it('reads an optional short text', () => {
+    expect(parseOptionalText(undefined, 'confirmation')).toBeUndefined()
+    expect(parseOptionalText('run it', 'confirmation')).toBe('run it')
+    expect(() => parseOptionalText(5, 'confirmation')).toThrow(/short text/)
+    expect(() => parseOptionalText('x'.repeat(101), 'confirmation')).toThrow(/short text/)
   })
 })

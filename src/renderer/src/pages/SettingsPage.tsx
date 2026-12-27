@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ImportPreview, Preferences } from '@shared/api/tally-api'
 import { isTimeOfDay } from '@shared/domain/time'
 import { useApi } from '../api/useApi'
+import { SyncSection } from '../components/SyncSection'
 import { useDemo } from '../api/useDemo'
 import { errorMessage } from '../lib/errors'
 import { formatShortDate } from '../lib/format'
@@ -23,6 +24,7 @@ export function SettingsPage() {
       <MissAlertSection {...preferences} />
       <MenuBarSection {...preferences} />
       <DemoSection />
+      <SyncSection />
       <BackupSection />
     </section>
   )
@@ -288,8 +290,8 @@ function BackupSection() {
     <section className="panel" aria-label="Backup">
       <h2>Backup</h2>
       <p className="muted">
-        Your data lives only on this Mac. Export a backup now and then and keep it somewhere safe, like iCloud
-        Drive.
+        Your data lives on this Mac (and in your Supabase project once sync is on). Export a backup now and
+        then and keep it somewhere safe, like iCloud Drive.
       </p>
 
       <div className="button-row">

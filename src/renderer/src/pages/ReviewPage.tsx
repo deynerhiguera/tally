@@ -9,6 +9,7 @@ import {
   type HabitWeek,
   type WeeklyReview,
 } from '@shared/domain/review'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { errorMessage } from '../lib/errors'
 import { formatShortDate } from '../lib/format'
@@ -60,6 +61,7 @@ const emptyReview = (weekStart: IsoDate): WeeklyReview => ({
 /** Sunday review: the week's stats, three questions, and past reviews (`?week=YYYY-MM-DD`). */
 export function ReviewPage() {
   const api = useApi()
+  const dataVersion = useDataVersion()
   const [params, setParams] = useSearchParams()
   const current = today()
   const currentWeek = weekStartOf(current)
@@ -86,7 +88,7 @@ export function ReviewPage() {
     return () => {
       active = false
     }
-  }, [api, current, refresh])
+  }, [api, current, refresh, dataVersion])
 
   const goTo = (week: IsoDate) => setParams(week === currentWeek ? {} : { week })
   const saved = reviews.find((review) => review.weekStart === weekStart)

@@ -908,6 +908,51 @@ button.check.on,
   color: var(--fail);
 }
 
+/* Cloud sync */
+.sync-form {
+  display: grid;
+  gap: 12px;
+  max-width: 440px;
+  margin-top: 12px;
+}
+
+.sync-counts {
+  border-collapse: collapse;
+  margin: 4px 0 14px;
+}
+
+.sync-counts caption {
+  text-align: left;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.sync-counts th,
+.sync-counts td {
+  padding: 3px 18px 3px 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel > .warning {
+  margin: 12px 0 0;
+  color: var(--fail);
+}
+
+.panel code,
+.import-preview code {
+  overflow-wrap: anywhere;
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Demo mode */
 .demo-badge {
   -webkit-app-region: no-drag;

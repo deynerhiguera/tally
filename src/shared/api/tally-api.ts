@@ -1,4 +1,5 @@
 import type { BackupSummary } from './backup'
+import type { UploadCount } from '../sync/status'
 import type { TimeOfDay } from '../domain/time'
 import type { HabitRepository } from './habit-repository'
 
@@ -36,6 +37,58 @@ export interface TallyApi extends HabitRepository {
     confirmImport(token: string): Promise<ImportResult>
     cancelImport(): Promise<void>
   }
+  /** Cloud sync with Supabase. Local data stays the source of truth; demo data never syncs. */
+  sync: {
+    status(): Promise<SyncStatus>
+    /** Saves the Supabase project URL and anon key (kept in settings, never in the database). */
+    configure(config: SyncConfig): Promise<SyncStatus>
+    signIn(email: string, password: string): Promise<SyncStatus>
+    signOut(): Promise<SyncStatus>
+    /** Before the first upload: writes a backup of the local data and counts what will be uploaded. */
+    previewFirstUpload(): Promise<FirstUploadPreview>
+    /** Pulls, merges and pushes. The first upload needs `confirmation` = FIRST_UPLOAD_CONFIRMATION. */
+    syncNow(confirmation?: string): Promise<SyncStatus>
+    /**
+     * Called after a sync (manual or automatic) changed the status; `dataChanged` is true when it
+     * also wrote pulled rows, so screens reload. Returns an unsubscribe function.
+     */
+    onChanged(listener: (dataChanged: boolean) => void): () => void
+  }
+}
+
+/** What the first upload asks the user to type, after seeing the dry run. */
+export const FIRST_UPLOAD_CONFIRMATION = 'run it'
+
+export interface SyncConfig {
+  /** https://<project>.supabase.co */
+  url: string
+  anonKey: string
+}
+
+export interface SyncStatus {
+  /** False in demo mode: demo data never syncs. */
+  available: boolean
+  /** The configured project URL, or null. */
+  url: string | null
+  /** Signed-in account, or null. */
+  email: string | null
+  /** ISO time of the last successful sync. */
+  lastSyncAt: string | null
+  /** Local changes not uploaded yet. */
+  pending: number
+  /** The first upload of this device's data still needs a dry run and confirmation. */
+  needsFirstUpload: boolean
+  syncing: boolean
+  /** The last sync's error, ready to show. */
+  error: string | null
+  /** E.g. this device's clock is off. */
+  warning: string | null
+}
+
+export interface FirstUploadPreview {
+  /** Where the backup made before uploading was saved. */
+  backupPath: string
+  counts: UploadCount[]
 }
 
 /** User preferences that are not habit data (kept outside the database). */
@@ -102,11 +155,19 @@ export const IpcChannel = {
   backupPickImport: 'backup:pick-import',
   backupConfirmImport: 'backup:confirm-import',
   backupCancelImport: 'backup:cancel-import',
+  syncStatus: 'sync:status',
+  syncConfigure: 'sync:configure',
+  syncSignIn: 'sync:sign-in',
+  syncSignOut: 'sync:sign-out',
+  syncPreview: 'sync:preview',
+  syncNow: 'sync:now',
 } as const
 
 /** Events sent from the main process to the UI. */
 export const RendererEvent = {
   navigate: 'app:navigate',
+  /** A sync changed local data or its status: screens reload. */
+  syncChanged: 'sync:changed',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]
@@ -129,4 +190,5 @@ export const DATA_CHANGING_CHANNELS: ReadonlySet<IpcChannelName> = new Set<IpcCh
   IpcChannel.goalsDeleteRule,
   IpcChannel.demoSetEnabled,
   IpcChannel.backupConfirmImport,
+  IpcChannel.syncNow,
 ])

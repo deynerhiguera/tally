@@ -10,9 +10,16 @@ import {
   parseGoalRuleInput,
   parseWeeklyReview,
 } from '@shared/api/parse'
-import { parseBoolean, parsePreferencesChange } from '@shared/api/parse'
+import {
+  parseBoolean,
+  parseCredentials,
+  parseOptionalText,
+  parsePreferencesChange,
+  parseSyncConfig,
+} from '@shared/api/parse'
 import type { BackupService } from './backup-service'
 import type { DataSources } from './data-sources'
+import type { SyncService } from './sync/sync-service'
 
 export type IpcHandler = (...args: unknown[]) => unknown
 
@@ -33,6 +40,7 @@ export interface IpcDeps {
   preferences: PreferencesService
   /** Shows the reminder notification now. */
   testReminder: () => void
+  sync: SyncService
 }
 
 export function createIpcHandlers({
@@ -41,6 +49,7 @@ export function createIpcHandlers({
   backup,
   preferences,
   testReminder,
+  sync,
 }: IpcDeps): Record<IpcChannelName, IpcHandler> {
   // Resolved on every call, so demo mode switches take effect immediately.
   const store = () => sources.active()
@@ -88,5 +97,14 @@ export function createIpcHandlers({
     [IpcChannel.goalsDeleteRule]: (ruleId) => store().deleteGoalRule(parseId(ruleId, 'ruleId')),
     [IpcChannel.reviewsList]: () => store().listReviews(),
     [IpcChannel.reviewsSave]: (review) => store().saveReview(parseWeeklyReview(review)),
+    [IpcChannel.syncStatus]: () => sync.status(),
+    [IpcChannel.syncConfigure]: (config) => sync.configure(parseSyncConfig(config)),
+    [IpcChannel.syncSignIn]: (email, password) => {
+      const credentials = parseCredentials(email, password)
+      return sync.signIn(credentials.email, credentials.password)
+    },
+    [IpcChannel.syncSignOut]: () => sync.signOut(),
+    [IpcChannel.syncPreview]: () => sync.previewFirstUpload(),
+    [IpcChannel.syncNow]: (confirmation) => sync.syncNow(parseOptionalText(confirmation, 'confirmation')),
   }
 }

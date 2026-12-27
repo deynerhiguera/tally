@@ -15,6 +15,8 @@ import { BackupService } from './backup-service'
 import { DataSources } from './data-sources'
 import { SettingsStore } from './settings-store'
 import { createIpcHandlers, type IpcHandler } from './ipc-handlers'
+import { MemoryCloud } from './sync/memory-cloud'
+import { SyncService } from './sync/sync-service'
 
 let handlers: Record<IpcChannelName, IpcHandler>
 const call = (channel: IpcChannelName, ...args: unknown[]) => handlers[channel](...args)
@@ -27,18 +29,30 @@ let testReminder: ReturnType<typeof vi.fn<() => void>>
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tally-ipc-'))
   prefs = { showInMenuBar: true, reminderEnabled: false, reminderTime: '21:00', missAlertEnabled: true }
-  sources = new DataSources(dir, new SettingsStore(dir))
+  const settings = new SettingsStore(dir)
+  sources = new DataSources(dir, settings)
   const noDialogs = { chooseSavePath: async () => null, chooseOpenPath: async () => null }
+  const backup = new BackupService(() => sources.real, noDialogs, join(dir, 'backups'))
+  const remote = new MemoryCloud().remote()
   testReminder = vi.fn<() => void>()
   handlers = createIpcHandlers({
     sources,
     appInfo: () => ({ name: 'Tally', version: '0.0.0', platform: 'mac' }),
-    backup: new BackupService(() => sources.real, noDialogs, join(dir, 'backups')),
+    backup,
     preferences: {
       get: () => ({ ...prefs }),
       update: (change) => Object.assign(prefs, change),
     },
     testReminder,
+    sync: new SyncService({
+      store: sources.realSync,
+      isDemo: () => sources.isDemo(),
+      settings,
+      createRemote: () => remote,
+      clearSession: () => (remote.signedIn = null),
+      writeBackup: () => backup.writeSafetyCopy('before-first-sync'),
+      onChanged: () => undefined,
+    }),
   })
 })
 afterEach(() => {
@@ -163,12 +177,31 @@ describe('IPC handlers', () => {
 
   it('marks every write channel as data-changing', () => {
     const writes = Object.values(IpcChannel).filter((c) =>
-      /:(create|update|archive|unarchive|reorder|set|clear|decide|delete|add-rule|delete-rule|set-enabled|confirm-import)$/.test(
+      /:(create|update|archive|unarchive|reorder|set|clear|decide|delete|add-rule|delete-rule|set-enabled|confirm-import|now)$/.test(
         c,
       ),
     )
     const expected = writes.filter((c) => c !== IpcChannel.preferencesUpdate)
     expect([...DATA_CHANGING_CHANNELS].sort()).toEqual(expected.sort())
+  })
+
+  it('parses sync input before it reaches the sync service', async () => {
+    expect(() => call(IpcChannel.syncConfigure, { url: 'http://x', anonKey: 'k' })).toThrow(InvalidInputError)
+    await expect(
+      call(IpcChannel.syncConfigure, {
+        url: 'https://abc.supabase.co/',
+        anonKey: 'anon-key-for-tests-0123456789',
+      }),
+    ).resolves.toMatchObject({ url: 'https://abc.supabase.co', email: null })
+    expect(() => call(IpcChannel.syncSignIn, 'not-an-email', 'secret1')).toThrow(InvalidInputError)
+    await expect(call(IpcChannel.syncSignIn, 'me@example.com', 'secret1')).resolves.toMatchObject({
+      email: 'me@example.com',
+    })
+    expect(() => call(IpcChannel.syncNow, 42)).toThrow(InvalidInputError)
+    await expect(call(IpcChannel.syncNow)).resolves.toMatchObject({ error: null })
+    await expect(call(IpcChannel.syncPreview)).resolves.toMatchObject({ counts: [] })
+    await expect(call(IpcChannel.syncStatus)).resolves.toMatchObject({ available: true })
+    await expect(call(IpcChannel.syncSignOut)).resolves.toMatchObject({ email: null })
   })
 
   it('sends a test reminder', () => {

@@ -452,3 +452,85 @@ describe('goals', () => {
     expect(store.getHabit(habit.id).goalId).toBe(goal.id)
   })
 })
+
+describe('tombstones for sync', () => {
+  let db: ReturnType<typeof openDatabase>
+  beforeEach(() => {
+    db = openDatabase(':memory:')
+    store = new HabitStore(db, () => new Date('2026-11-27T10:00:00Z'))
+  })
+  const deletedAt = Date.parse('2026-11-27T10:00:00Z')
+  const rows = (sql: string) => db.prepare(sql).all()
+
+  it('keeps a cleared log as a tombstone and brings it back when logged again', () => {
+    const habit = store.createHabit(anki)
+    store.setLog({ habitId: habit.id, date: '2026-11-20', value: { type: 'CHECK', done: true } })
+    store.clearLog(habit.id, '2026-11-20')
+    expect(store.listLogsForHabit(habit.id)).toEqual([])
+    expect(store.listLogsInRange('2026-11-01', '2026-11-30')).toEqual([])
+    expect(rows('SELECT deleted_at FROM logs')).toEqual([{ deleted_at: deletedAt }])
+
+    store.setLog({ habitId: habit.id, date: '2026-11-20', value: { type: 'CHECK', done: true } })
+    expect(store.listLogsForHabit(habit.id)).toHaveLength(1)
+    expect(rows('SELECT deleted_at, dirty FROM logs')).toEqual([{ deleted_at: null, dirty: 1 }])
+  })
+
+  it('keeps an emptied review as a tombstone', () => {
+    const review = { weekStart: '2026-11-23', committed: 'Anki', missedTwice: '', needsChange: '' } as const
+    store.saveReview(review)
+    store.saveReview({ ...review, committed: '' })
+    expect(store.listReviews()).toEqual([])
+    store.saveReview(review)
+    expect(store.listReviews()).toEqual([review])
+  })
+
+  it('deletes a goal with its rules as tombstones and unlinks its habits', () => {
+    const goal = store.createGoal({
+      title: 'C1',
+      difficulty: 'HARD',
+      why: 'w',
+      feeling: 'f',
+      year: 2027,
+      funded: false,
+    })
+    const rule = store.addGoalRule(goal.id, { ifText: 'If tired', thenText: '5 cards' })
+    const habit = store.createHabit({ ...anki, goalId: goal.id })
+    store.deleteGoal(goal.id)
+    expect(store.listGoals()).toEqual({ goals: [], rules: [] })
+    expect(store.getHabit(habit.id).goalId).toBeUndefined()
+    expect(rows('SELECT deleted_at FROM goals')).toEqual([{ deleted_at: deletedAt }])
+    expect(rows('SELECT id, deleted_at FROM goal_rules')).toEqual([{ id: rule.id, deleted_at: deletedAt }])
+    expect(() => store.deleteGoalRule(rule.id)).toThrow(InvalidInputError)
+  })
+
+  it('writes only the focus rows that change', () => {
+    const habit = store.createHabit(anki)
+    store.setFocus(habit.id, '2026-11-01')
+    db.exec('UPDATE focus_periods SET dirty = 0')
+    store.decideFocus({ decision: 'KEEP', month: '2026-11', date: '2026-11-30' })
+    // The decision is new; the period itself is untouched.
+    expect(rows('SELECT dirty FROM focus_periods')).toEqual([{ dirty: 0 }])
+    expect(rows('SELECT dirty FROM focus_decisions')).toEqual([{ dirty: 1 }])
+    // A correction (same start day) removes the period and its decision as tombstones.
+    const other = store.createHabit(bread)
+    store.setFocus(other.id, '2026-11-01')
+    expect(store.getFocus().periods).toEqual([expect.objectContaining({ habitId: other.id })])
+    expect(store.getFocus().decisions).toEqual([])
+    expect(rows('SELECT COUNT(*) AS n FROM focus_periods WHERE deleted_at IS NOT NULL')).toEqual([{ n: 1 }])
+    expect(rows('SELECT COUNT(*) AS n FROM focus_decisions WHERE deleted_at IS NOT NULL')).toEqual([{ n: 1 }])
+  })
+
+  it('imports by upserting, keeping row identity, and tombstones what the file leaves out', () => {
+    const kept = store.createHabit(anki)
+    const dropped = store.createHabit(bread)
+    store.setLog({ habitId: dropped.id, date: '2026-11-20', value: { type: 'COUNT', count: 1 } })
+    store.replaceAll([store.getHabit(kept.id)], [], { reviews: [] })
+    expect(store.listHabits().map((habit) => habit.id)).toEqual([kept.id])
+    expect(rows('SELECT id, deleted_at FROM habits ORDER BY position')).toEqual([
+      { id: kept.id, deleted_at: null },
+      { id: dropped.id, deleted_at: deletedAt },
+    ])
+    expect(rows('SELECT deleted_at FROM logs')).toEqual([{ deleted_at: deletedAt }])
+    expect(store.exportAll().logs).toEqual([])
+  })
+})

@@ -23,8 +23,9 @@ src/
       focus.ts         FocusPeriod, FocusDecision, focusProgress (30-day bar, days done toward 66), pendingFocusDecision
       goal.ts          Goal, GoalRule, fundingProblem (max 5 funded per year), quarterOf, defaultGoalYear
       test-helpers.ts  makeHabit / makeLogs for tests only
+    sync/              Cloud sync merge rules (pure, 100% coverage): tables, rows, merge, status, wire
     api/
-      tally-api.ts         TallyApi contract (= HabitRepository + app info) + IPC channel names
+      tally-api.ts         TallyApi contract (= HabitRepository + app info + sync) + IPC channel names
       habit-repository.ts  HabitRepository: the storage contract the UI depends on
       parse.ts             Runtime parsers for untrusted input (IPC args, imported files)
       memory-repository.ts In-memory HabitRepository with the same rules (UI tests, future web build)
@@ -124,12 +125,24 @@ Data flow: **page → `getApi()` → `window.tally` (preload) → IPC → `parse
 - Month grid: load logs from `weekStartOf(first day)` so weekly limits count the days of the first week that fall in the previous month. Cells link to `/?date=…` to edit that day. `.content` has `min-width: 0` so wide tables scroll instead of stretching the layout.
 - Log controls clear the log instead of storing an "empty" value: unchecking a check, a counter back to 0, an emptied time, or pressing the selected scale level again.
 
+### Cloud sync (Supabase)
+
+- Local-first: every device keeps its own SQLite and works offline; Supabase is only the hub. One generic cloud table, `tally_rows` (`kind`, `key`, jsonb `data`, `changed_at`, `device_id`, `deleted_at`, server `synced_at`), created by `supabase/migrations/20261226120000_tally_sync.sql` (idempotent). The Supabase CLI is a devDependency: `npx supabase login`, `npx supabase link --project-ref <ref>` (asks for the database password), `npx supabase db push --dry-run`, then `npx supabase db push`. A cloud schema change is a new file in `supabase/migrations`, never an edit to a pushed one. `supabase/.temp` (link state) is gitignored. RLS: `user_id = auth.uid()`; no delete policy. `tally_push_rows(rows)` upserts and keeps the newer version; `tally_server_time()` for the clock-skew warning.
+- `src/shared/sync` (pure, 100% coverage): `tables.ts` (`SYNC_KINDS` in push/apply order, `SYNC_TABLES`: key + data columns per local table), `rows.ts` (`SyncRow`, `rowKey`, `compareVersions`: later `changedAt`, ties by larger `deviceId`), `merge.ts` (`rowsToApply`, `settleFocus`: one open focus after a pull, like `setFocus`), `status.ts` (`summarizeUpload` dry run, pull cursor with a 60 s overlap, `clockSkewWarning`, `syncErrorMessage`), `wire.ts` (`toWire` / `fromWire`, which skips unknown kinds from newer apps).
+- `src/main/sync`: `SyncStore` (dirty rows, `markPushed`, `versions`, `apply` in one transaction with deferred foreign keys, `sync_state`: device_id, user_id, pull_cursor, last_sync_at, first_upload_done), `SyncService` (pull → merge → push, one at a time; `auto` syncs skip quietly), `createSupabaseRemote` (supabase-js, bundled as a devDependency), `EncryptedFileStorage` (session in `userData/sync-session.bin` via `safeStorage`), `MemoryCloud` (in-memory cloud with the server rules, for two-device tests).
+- Local writes are stamped by migration 9 triggers (a write that doesn't set `changed_at` is local → new stamp, `dirty = 1`); pulled rows are written with their own version and `dirty = 0`. Stamps never go backwards (`max(now, old + 1)`).
+- First upload into an account: `previewFirstUpload` writes `backups/before-first-sync-*.json` and returns counts per table; `syncNow('run it')` (`FIRST_UPLOAD_CONFIRMATION`) is required while this device has rows the account never received. A device with nothing to upload just pulls. Changing the project or account resets cursor and first-upload state.
+- Auto sync: 5 s after start, then every 5 minutes (`index.ts`). After a sync the main process sends `RendererEvent.syncChanged` with `dataChanged`; `Layout` bumps `useDataVersion()`, which display pages add to their load effects (forms don't, so a sync never wipes a draft).
+- Settings → **Cloud sync** (`components/SyncSection.tsx`): project URL + anon key, sign in/out (email + password; create the user in Supabase → Authentication), Sync now, last sync, pending changes, errors, clock warning, first-upload dry run. Demo mode: paused, nothing read.
+- **New synced table** → add its kind to `SYNC_KINDS` / `SYNC_TABLES` (parents first), and in a new migration add `changed_at`, `device_id`, `deleted_at`, `dirty` plus the two triggers (copy `syncMigration` in `database.ts`); reads filter `deleted_at IS NULL`, deletions become tombstones.
+
 ### Storage
 
 - SQLite via Node's built-in `node:sqlite` (`DatabaseSync`), so there's no native module to rebuild for Electron, and Vitest uses the same engine.
 - File: `~/Library/Application Support/Tally/tally.db` (installed app) or `…/Tally Dev/tally.db` (`npm run dev`). WAL mode, foreign keys on.
 - Tables: `habits` (target stored as JSON, `position` for order, `archived_date`, `active_days` JSON since migration 2, `description` since migration 3, `area` since migration 4, `minimum_version` since migration 5), `logs` (primary key `habit_id, date`, value stored as JSON, including `effort`) `weekly_reviews` (primary key `week_start`, since migration 6), `focus_periods` + `focus_decisions` and `habits.reward` (migration 7; a partial unique index allows one open period), and `goals` + `goal_rules` and `habits.goal_id` (migration 8; deleting a goal cascades to its rules and sets `goal_id` to NULL).
 - Logs are upserted: one value per habit per day. Habits are archived, never deleted. A habit's target _type_ can't change after creation.
+- Migration 9 (sync): `changed_at` / `device_id` / `deleted_at` / `dirty` on every synced table, stamping triggers, `sync_state`, and `one_open_focus` ignoring tombstones. Nothing is hard-deleted any more: clearing a log, emptying a review, deleting a goal or rule, and rows an import leaves out become tombstones (`deleted_at`); every read filters them; upserts bring a row back. `writeFocus` writes only the periods and decisions that changed.
 - **Schema change** → append SQL to `MIGRATIONS` in `src/main/db/database.ts`, add a test, never edit a shipped migration. An app opening a DB from a newer schema refuses with a clear error.
 - **New IPC call** → add the method to `HabitRepository` (or `TallyApi`), a channel in `IpcChannel`, a parser in `parse.ts` if it takes input, the handler in `ipc-handlers.ts` (the "every channel has a handler" test catches misses) and the mapping in `src/preload/index.ts`.
 - Main-process tests start with `// @vitest-environment node` and use `openDatabase(':memory:')`. Domain functions are called from main (to validate and compute) and from the renderer (to display), never with side effects.

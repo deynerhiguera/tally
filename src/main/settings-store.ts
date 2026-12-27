@@ -10,6 +10,10 @@ export interface Settings {
   reminderTime: TimeOfDay
   /** Morning "never miss twice" notification for good habits missed yesterday. */
   missAlertEnabled: boolean
+  /** Supabase project URL for cloud sync ('' = not set up). */
+  syncUrl: string
+  /** Supabase anon (public) key; row level security protects the data. */
+  syncAnonKey: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -18,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reminderEnabled: false,
   reminderTime: '21:00',
   missAlertEnabled: true,
+  syncUrl: '',
+  syncAnonKey: '',
 }
 
 /**
@@ -55,12 +61,16 @@ export class SettingsStore {
     const bool = (key: 'demoMode' | 'showInMenuBar' | 'reminderEnabled' | 'missAlertEnabled') =>
       typeof value[key] === 'boolean' ? (value[key] as boolean) : DEFAULT_SETTINGS[key]
     const time = value['reminderTime']
+    const text = (key: 'syncUrl' | 'syncAnonKey') =>
+      typeof value[key] === 'string' ? (value[key] as string) : DEFAULT_SETTINGS[key]
     return {
       demoMode: bool('demoMode'),
       showInMenuBar: bool('showInMenuBar'),
       reminderEnabled: bool('reminderEnabled'),
       reminderTime: typeof time === 'string' && isTimeOfDay(time) ? time : DEFAULT_SETTINGS.reminderTime,
       missAlertEnabled: bool('missAlertEnabled'),
+      syncUrl: text('syncUrl'),
+      syncAnonKey: text('syncAnonKey'),
     }
   }
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron'
 import {
   DATA_CHANGING_CHANNELS,
   RendererEvent,
@@ -26,11 +26,19 @@ import {
   missAlertMessage,
 } from './miss-alert'
 import { TrayController } from './tray'
+import { EncryptedFileStorage } from './sync/session-storage'
+import { SyncService } from './sync/sync-service'
+import { createSupabaseRemote } from './sync/supabase-remote'
 import { buildTraySummary } from './tray-summary'
 
 let mainWindow: BrowserWindow | null = null
 let tray: TrayController | null = null
 let minuteTimer: NodeJS.Timeout | null = null
+let syncTimer: NodeJS.Timeout | null = null
+
+/** Automatic sync: shortly after start, then every few minutes (manual Sync now any time). */
+const SYNC_START_DELAY_MS = 5_000
+const SYNC_INTERVAL_MS = 5 * 60_000
 // Shown notifications are kept referenced until clicked or closed, or they can be garbage-collected.
 const shownNotifications = new Set<Notification>()
 let reminderSentOn: IsoDate | null = null
@@ -94,6 +102,30 @@ if (!app.requestSingleInstanceLock()) {
         return toPreferences(next)
       },
     }
+    const backup = new BackupService(() => opened.real, fileDialogs, join(userData, 'backups'))
+    // The Supabase session lives in an encrypted file (Keychain key), never in settings.json.
+    const session = new EncryptedFileStorage(join(userData, 'sync-session.bin'), {
+      encrypt: (plain) => safeStorage.encryptString(plain),
+      decrypt: (data) => safeStorage.decryptString(data),
+    })
+    const sync = new SyncService({
+      store: opened.realSync,
+      isDemo: () => opened.isDemo(),
+      settings,
+      createRemote: (config) => createSupabaseRemote(config, session),
+      clearSession: () => session.clear(),
+      writeBackup: () => backup.writeSafetyCopy('before-first-sync'),
+      onChanged: (dataChanged) => {
+        if (dataChanged) menuBar.refresh()
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send(RendererEvent.syncChanged, dataChanged)
+        }
+      },
+    })
+    const autoSync = () => void sync.syncNow(undefined, { auto: true })
+    setTimeout(autoSync, SYNC_START_DELAY_MS)
+    syncTimer = setInterval(autoSync, SYNC_INTERVAL_MS)
+
     registerIpcHandlers(
       {
         sources: opened,
@@ -102,8 +134,9 @@ if (!app.requestSingleInstanceLock()) {
           version: app.getVersion(),
           platform: process.platform === 'darwin' ? 'mac' : 'other',
         }),
-        backup: new BackupService(() => opened.real, fileDialogs, join(userData, 'backups')),
+        backup,
         preferences,
+        sync,
         testReminder: () =>
           showReminder(
             reminderMessage(todaySummary(opened).open) ?? 'Everything is logged today. Nice work!',
@@ -121,6 +154,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     if (minuteTimer) clearInterval(minuteTimer)
+    if (syncTimer) clearInterval(syncTimer)
     tray?.setVisible(false)
     sources?.close()
     sources = null

@@ -13,6 +13,7 @@ import { supportsMinimum, type Habit, type HabitLog, type LogValue } from '@shar
 import { MISS_LOOKBACK_DAYS, missState, type MissState } from '@shared/domain/miss-twice'
 import type { FocusState } from '@shared/api/habit-repository'
 import { pendingFocusDecision } from '@shared/domain/focus'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { FocusCard } from '../components/FocusCard'
 import { StatusPill } from '../components/StatusPill'
@@ -88,6 +89,7 @@ const MISS_BADGE: Record<Exclude<MissState, 'ok'>, { text: string; title: string
 /** Log every habit for one day (today by default; `?date=YYYY-MM-DD` for past days). */
 export function TodayPage() {
   const api = useApi()
+  const dataVersion = useDataVersion()
   const [params, setParams] = useSearchParams()
   const current = today()
   const date = selectedDate(params.get('date'), current)
@@ -113,7 +115,7 @@ export function TodayPage() {
     return () => {
       active = false
     }
-  }, [api, refresh])
+  }, [api, refresh, dataVersion])
 
   useEffect(() => {
     let active = true
@@ -128,7 +130,7 @@ export function TodayPage() {
     return () => {
       active = false
     }
-  }, [api, from, date, refresh])
+  }, [api, from, date, refresh, dataVersion])
 
   async function write(action: () => Promise<void>) {
     setError(null)

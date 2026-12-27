@@ -6,6 +6,7 @@ import { logicalDateOf } from '@shared/domain/date'
 import { createDemoData } from '@shared/demo/demo-data'
 import { openDatabase } from './db/database'
 import { HabitStore } from './db/habit-store'
+import { SyncStore } from './sync/sync-store'
 import type { SettingsStore } from './settings-store'
 
 /**
@@ -16,6 +17,8 @@ import type { SettingsStore } from './settings-store'
 export class DataSources {
   private readonly realDb: DatabaseSync
   readonly real: HabitStore
+  /** Sync for the real database only: the demo database never syncs. */
+  readonly realSync: SyncStore
   private demoDb: DatabaseSync | null = null
   private demo: HabitStore | null = null
 
@@ -26,6 +29,7 @@ export class DataSources {
   ) {
     this.realDb = openDatabase(join(dir, 'tally.db'))
     this.real = new HabitStore(this.realDb, now)
+    this.realSync = new SyncStore(this.realDb, now)
     if (settings.get().demoMode) this.openDemo()
   }
 

@@ -75,10 +75,7 @@ export class BackupService {
       throw new InvalidInputError('This import has expired. Choose the file again.')
     }
     const { backup } = this.pending
-    mkdirSync(this.safetyDir, { recursive: true })
-    const stamp = this.now().toISOString().replace(/[:.]/g, '-')
-    const safetyBackupPath = join(this.safetyDir, `before-import-${stamp}.json`)
-    this.writeBackup(safetyBackupPath)
+    const safetyBackupPath = this.writeSafetyCopy('before-import')
 
     // Lists missing from an older backup (reviews, focus) keep what is already saved.
     const { habits, logs, ...extras } = backup
@@ -89,6 +86,15 @@ export class BackupService {
 
   cancelImport(): void {
     this.pending = null
+  }
+
+  /** Writes a backup of the current data to the safety folder (`<prefix>-<time>.json`); returns its path. */
+  writeSafetyCopy(prefix: string): string {
+    mkdirSync(this.safetyDir, { recursive: true })
+    const stamp = this.now().toISOString().replace(/[:.]/g, '-')
+    const path = join(this.safetyDir, `${prefix}-${stamp}.json`)
+    this.writeBackup(path)
+    return path
   }
 
   private writeBackup(path: string): void {

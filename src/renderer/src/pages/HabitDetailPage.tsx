@@ -16,6 +16,7 @@ import {
 } from '@shared/domain/stats'
 import { formatMinutesFromGoal } from '@shared/domain/time'
 import type { FocusState } from '@shared/api/habit-repository'
+import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { FocusPanel } from '../components/FocusPanel'
 import { StatusPill } from '../components/StatusPill'
@@ -48,6 +49,7 @@ const plural = (n: number, unit: StreakUnit) => `${n} ${unit}${n === 1 ? '' : 's
 export function HabitDetailPage() {
   const { habitId } = useParams()
   const api = useApi()
+  const dataVersion = useDataVersion()
   const [habit, setHabit] = useState<Habit | null | undefined>(undefined)
   const [habits, setHabits] = useState<Habit[]>([])
   const [focus, setFocus] = useState<FocusState | null>(null)
@@ -72,7 +74,7 @@ export function HabitDetailPage() {
     return () => {
       active = false
     }
-  }, [api, habitId, refresh])
+  }, [api, habitId, refresh, dataVersion])
 
   if (error) {
     return (
