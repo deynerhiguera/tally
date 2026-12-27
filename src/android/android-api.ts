@@ -1,3 +1,4 @@
+import { App } from '@capacitor/app'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Preferences } from '@capacitor/preferences'
 import { createBackup } from '@shared/api/backup'
@@ -36,6 +37,8 @@ const SETTINGS_KEY = 'settings'
 const SESSION_PREFIX = 'sync-session:'
 const SYNC_START_DELAY_MS = 3_000
 const SYNC_INTERVAL_MS = 5 * 60_000
+/** A burst of taps (logging several habits) becomes one sync. */
+export const SYNC_AFTER_CHANGE_MS = 2_000
 
 async function openStore(name: string): Promise<SqlDatabase> {
   const db = createDriver(await openSqliteConnection(name))
@@ -134,9 +137,19 @@ export async function createAndroidApi(version: string): Promise<TallyApi> {
     },
     onChanged: (dataChanged) => listeners.forEach((listener) => listener(dataChanged)),
   })
+  // Sync on open, every few minutes, when the app comes back to the screen, and shortly after a
+  // change. Automatic syncs skip quietly when sync isn't set up or demo mode is on.
   const autoSync = () => void sync.syncNow(undefined, { auto: true })
   setTimeout(autoSync, SYNC_START_DELAY_MS)
   setInterval(autoSync, SYNC_INTERVAL_MS)
+  void App.addListener('resume', autoSync)
+  let changeTimer: ReturnType<typeof setTimeout> | undefined
+  const changed = async <T>(work: Promise<T>): Promise<T> => {
+    const result = await work
+    clearTimeout(changeTimer)
+    changeTimer = setTimeout(autoSync, SYNC_AFTER_CHANGE_MS)
+    return result
+  }
 
   // Same parsing as the Mac's IPC handlers, so the rules match on both.
   return {
@@ -147,36 +160,36 @@ export async function createAndroidApi(version: string): Promise<TallyApi> {
     reminder: { test: notOnAndroid('Reminders') },
     habits: {
       list: () => store().listHabits(),
-      create: async (input) => store().createHabit(parseHabitInput(input)),
-      update: async (id, input) => store().updateHabit(parseId(id), parseHabitInput(input)),
-      archive: async (id, date) => store().archiveHabit(parseId(id), parseDate(date)),
-      unarchive: async (id) => store().unarchiveHabit(parseId(id)),
-      reorder: async (ids) => store().reorderHabits(parseIdList(ids)),
+      create: async (input) => changed(store().createHabit(parseHabitInput(input))),
+      update: async (id, input) => changed(store().updateHabit(parseId(id), parseHabitInput(input))),
+      archive: async (id, date) => changed(store().archiveHabit(parseId(id), parseDate(date))),
+      unarchive: async (id) => changed(store().unarchiveHabit(parseId(id))),
+      reorder: async (ids) => changed(store().reorderHabits(parseIdList(ids))),
     },
     logs: {
       listRange: async (from, to) => store().listLogsInRange(parseDate(from, 'from'), parseDate(to, 'to')),
       listForHabit: async (habitId) => store().listLogsForHabit(parseId(habitId, 'habitId')),
-      set: async (log) => store().setLog(parseHabitLog(log)),
-      clear: async (habitId, date) => store().clearLog(parseId(habitId, 'habitId'), parseDate(date)),
+      set: async (log) => changed(store().setLog(parseHabitLog(log))),
+      clear: async (habitId, date) => changed(store().clearLog(parseId(habitId, 'habitId'), parseDate(date))),
     },
     focus: {
       get: () => store().getFocus(),
       set: async (habitId, startDate) =>
-        store().setFocus(parseId(habitId, 'habitId'), parseDate(startDate, 'startDate')),
-      decide: async (input) => store().decideFocus(parseFocusDecisionInput(input)),
+        changed(store().setFocus(parseId(habitId, 'habitId'), parseDate(startDate, 'startDate'))),
+      decide: async (input) => changed(store().decideFocus(parseFocusDecisionInput(input))),
     },
     goals: {
       list: () => store().listGoals(),
-      create: async (input) => store().createGoal(parseGoalInput(input)),
-      update: async (id, input) => store().updateGoal(parseId(id), parseGoalInput(input)),
-      delete: async (id) => store().deleteGoal(parseId(id)),
+      create: async (input) => changed(store().createGoal(parseGoalInput(input))),
+      update: async (id, input) => changed(store().updateGoal(parseId(id), parseGoalInput(input))),
+      delete: async (id) => changed(store().deleteGoal(parseId(id))),
       addRule: async (goalId, input) =>
-        store().addGoalRule(parseId(goalId, 'goalId'), parseGoalRuleInput(input)),
-      deleteRule: async (ruleId) => store().deleteGoalRule(parseId(ruleId, 'ruleId')),
+        changed(store().addGoalRule(parseId(goalId, 'goalId'), parseGoalRuleInput(input))),
+      deleteRule: async (ruleId) => changed(store().deleteGoalRule(parseId(ruleId, 'ruleId'))),
     },
     reviews: {
       list: () => store().listReviews(),
-      save: async (review) => store().saveReview(parseWeeklyReview(review)),
+      save: async (review) => changed(store().saveReview(parseWeeklyReview(review))),
     },
     preferences: {
       get: async () => toPreferences(settings.get()),
