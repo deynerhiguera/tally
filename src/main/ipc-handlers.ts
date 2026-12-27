@@ -19,7 +19,7 @@ import {
 } from '@shared/api/parse'
 import type { BackupService } from './backup-service'
 import type { DataSources } from './data-sources'
-import type { SyncService } from './sync/sync-service'
+import type { SyncService } from '@shared/cloud/sync-service'
 
 export type IpcHandler = (...args: unknown[]) => unknown
 

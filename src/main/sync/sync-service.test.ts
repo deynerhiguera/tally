@@ -10,7 +10,7 @@ import { BackupService } from '../backup-service'
 import { DataSources } from '../data-sources'
 import { SettingsStore } from '../settings-store'
 import { MemoryCloud } from './memory-cloud'
-import { SyncService } from './sync-service'
+import { SyncService } from '@shared/cloud/sync-service'
 
 const dirs: string[] = []
 const opened: DataSources[] = []
@@ -39,7 +39,9 @@ async function device(cloud: MemoryCloud, now: () => Date = () => new Date()) {
     isDemo: () => sources.isDemo(),
     settings,
     createRemote: () => remote,
-    clearSession: () => (remote.signedIn = null),
+    clearSession: () => {
+      remote.signedIn = null
+    },
     writeBackup: () => backup.writeSafetyCopy('before-first-sync'),
     onChanged,
     now,

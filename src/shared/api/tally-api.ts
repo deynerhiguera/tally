@@ -119,7 +119,7 @@ export interface ImportResult {
 export interface AppInfo {
   name: string
   version: string
-  platform: 'mac' | 'web' | 'other'
+  platform: 'mac' | 'android' | 'web' | 'other'
 }
 
 /** IPC channel names, shared by main and preload so they never drift apart. */

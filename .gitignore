@@ -29,3 +29,8 @@ npm-debug.log*
 
 # Personal data (real habits for import): never commit
 my-habits.json
+
+# Android signing: the release keystore and its passwords never go in the repo
+*.jks
+*.keystore
+keystore.properties

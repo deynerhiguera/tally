@@ -3,9 +3,9 @@ import {
   type FirstUploadPreview,
   type SyncConfig,
   type SyncStatus,
-} from '@shared/api/tally-api'
-import { InvalidInputError } from '@shared/api/parse'
-import { rowsToApply } from '@shared/sync/merge'
+} from '../api/tally-api'
+import { InvalidInputError } from '../api/parse'
+import { rowsToApply } from '../sync/merge'
 import {
   clockSkewWarning,
   nextCursor,
@@ -13,9 +13,9 @@ import {
   summarizeUpload,
   syncErrorMessage,
   type SyncFailure,
-} from '@shared/sync/status'
-import type { SyncAccount, SyncRemote } from './supabase-remote'
-import type { SyncStore } from '@shared/store/sync-store'
+} from '../sync/status'
+import type { SyncAccount, SyncRemote } from '@shared/cloud/supabase-remote'
+import type { SyncStore } from '../store/sync-store'
 
 export interface SyncSettings {
   get(): { syncUrl: string; syncAnonKey: string }
@@ -30,7 +30,7 @@ export interface SyncDeps {
   /** Builds the cloud client for a project; called again when the project changes. */
   createRemote: (config: SyncConfig) => SyncRemote
   /** Forgets the saved session (when the project changes). */
-  clearSession: () => void
+  clearSession: () => void | Promise<void>
   /** Writes a backup of the real data before the first upload; returns its path. */
   writeBackup: () => Promise<string>
   /** Called after the status changed; `dataChanged` when pulled rows were written, so windows reload. */
@@ -89,7 +89,7 @@ export class SyncService {
     const current = this.deps.settings.get()
     if (current.syncUrl !== config.url || current.syncAnonKey !== config.anonKey) {
       // Another project: its data is unrelated, so start over (sign in, first upload, full pull).
-      this.deps.clearSession()
+      await this.deps.clearSession()
       await this.forgetAccount()
       this.deps.settings.update({ syncUrl: config.url, syncAnonKey: config.anonKey })
       this.remote = null
@@ -116,7 +116,7 @@ export class SyncService {
 
   async signOut(): Promise<SyncStatus> {
     if (this.remote) await this.remote.signOut().catch(() => undefined)
-    this.deps.clearSession()
+    await this.deps.clearSession()
     this.error = null
     this.warning = null
     this.deps.onChanged(false)

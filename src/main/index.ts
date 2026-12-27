@@ -27,8 +27,8 @@ import {
 } from './miss-alert'
 import { TrayController } from './tray'
 import { EncryptedFileStorage } from './sync/session-storage'
-import { SyncService } from './sync/sync-service'
-import { createSupabaseRemote } from './sync/supabase-remote'
+import { SyncService } from '@shared/cloud/sync-service'
+import { createSupabaseRemote } from '@shared/cloud/supabase-remote'
 import { buildTraySummary } from './tray-summary'
 
 let mainWindow: BrowserWindow | null = null
