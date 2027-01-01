@@ -54,6 +54,8 @@ Daily checks, weekly goals and monthly goals can have a **minimum version**, the
 
 **Never miss twice.** Missing once is an accident, missing twice starts a new habit. Today flags habits you missed last time ("Don't miss twice"), habits you missed twice in a row (weekly goals and weekly limits count weeks, monthly goals count months), and weekly goals that are behind from Thursday on (below 3/7 of the goal, or no longer reachable). A week or month a habit only partly covers (it started or was archived in the middle) is never counted as a miss, and a week that is on pace shows as on track even after older misses. Each habit's page counts its **comebacks**: the times you did it right after a single miss.
 
+**Recovery mode.** For when you're injured or sick. Start it from **Settings**: pick a start date (it can be in the past), an optional end date and a private note, and set each habit to **Paused** or **Minimum**. A habit with no minimum version asks you to write one, or stays paused. Paused days are neutral: they don't break or extend streaks and aren't counted in success rates or "missed twice". Minimum habits are optional: doing them counts, skipping them is never a miss. A week or month with recovery days is never a miss, and still counts as a success if you meet the target. **Today** shows a calm banner with only your minimum habits, **Month** shows paused days hatched and optional days outlined, and the weekly review asks only _How am I? What is my one non-negotiable? What do I need?_ Nothing restarts on its own: you choose which habits come back, optionally with a first week at their minimum versions.
+
 **Weekly review.** The **Review** screen shows how each habit did that week and asks three questions: _What did I commit to? What did I miss twice? What needs to change?_ A run of misses that started last week and isn't broken yet shows as **Still open from last week**, so the review matches Today. Reviews are saved per week, with a history of past ones.
 
 **Focus habit of the month.** Pick one habit to focus on, from a start date. Today shows it on top: the day you're on, a bar of the first 30 days, how many days are done toward 66, and the reward you'll earn (any habit can have one). At the end of each month Tally asks whether to **keep** it, **adjust** it (say what changes) or **replace** it, and keeps a history of those decisions.
@@ -216,7 +218,7 @@ claude mcp add --scope user tally -e ELECTRON_RUN_AS_NODE=1 -- \
 }
 ```
 
-Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs`, `tally_get_missed_twice` (read), `tally_log` (with `effort: full | minimum`), `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits), `tally_save_review`, `tally_get_reviews` (weekly reviews), `tally_get_focus`, `tally_set_focus`, `tally_decide_focus` (focus habit), `tally_list_goals`, `tally_create_goal`, `tally_update_goal`, `tally_delete_goal`, `tally_link_habit`, `tally_add_goal_rule`, `tally_remove_goal_rule` (goals).
+Tools: `tally_get_day`, `tally_list_habits`, `tally_get_habit_stats`, `tally_get_logs`, `tally_get_missed_twice` (read), `tally_log` (with `effort: full | minimum`), `tally_clear_log` (log a day), `tally_create_habit`, `tally_update_habit`, `tally_archive_habit`, `tally_unarchive_habit` (manage habits), `tally_save_review`, `tally_get_reviews` (weekly reviews), `tally_get_focus`, `tally_set_focus`, `tally_decide_focus` (focus habit), `tally_list_goals`, `tally_create_goal`, `tally_update_goal`, `tally_delete_goal`, `tally_link_habit`, `tally_add_goal_rule`, `tally_remove_goal_rule` (goals), `tally_list_recoveries`, `tally_start_recovery`, `tally_end_recovery` (recovery mode; the stats tools already respect it).
 
 ## Development
 
@@ -270,7 +272,7 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Cloud sync through your own Supabase project
 - [x] Android app (APK) with a phone layout and pull to sync
 - [ ] Reminders and backups on Android
-- [ ] Recovery mode: pause habits or keep them at their minimum while injured or sick (rules and data are in; screens next)
+- [x] Recovery mode: pause habits or keep them at their minimum while injured or sick
 
 ## License
 
