@@ -12,9 +12,8 @@ import type { FocusState, GoalsState } from '../api/habit-repository'
 import type { GoalInput, GoalRuleInput } from '../api/parse'
 import { fundingProblem, type Goal, type GoalRule, type Quarter } from '../domain/goal'
 import type { FocusDecision, FocusPeriod } from '../domain/focus'
-import { addDays, type IsoDate, type Weekday } from '../domain/date'
+import type { IsoDate, Weekday } from '../domain/date'
 import {
-  supportsMinimum,
   validateLogValue,
   type Area,
   type Habit,
@@ -23,13 +22,8 @@ import {
   type RecoveryMode,
   type RecoverySpan,
 } from '../domain/habit'
-import {
-  findOverlap,
-  recoveryEndOf,
-  RETURN_AT_MINIMUM_DAYS,
-  type RecoveryPeriod,
-  type RecoveryPeriodSpan,
-} from '../domain/recovery'
+import type { RecoveryPeriod, RecoveryPeriodSpan } from '../domain/recovery'
+import { changeRecoveryMode, endRecovery, startRecovery } from '../api/recovery-changes'
 import { isEmptyReview, type WeeklyReview } from '../domain/review'
 
 interface HabitRow {
@@ -130,15 +124,6 @@ const HABIT_COLUMNS =
 const daysColumn = (days: Weekday[] | undefined) => (days ? JSON.stringify(days) : null)
 
 const randomUUID = (): string => crypto.randomUUID()
-
-function assertHasMinimum(habit: Habit): void {
-  if (!supportsMinimum(habit.target.type)) {
-    throw new InvalidInputError(`${habit.name} can't have a minimum version. Keep it paused.`)
-  }
-  if (!habit.minimumVersion) {
-    throw new InvalidInputError(`${habit.name} has no minimum version yet. Write one, or keep it paused.`)
-  }
-}
 
 function withRecovery(habit: Habit, spans: ReadonlyMap<string, RecoverySpan[]>): Habit {
   const recovery = spans.get(habit.id)
@@ -722,7 +707,7 @@ export class HabitStore {
       if (extras.recoveryPeriods) {
         await tombstoneAll(tx, 'recovery_spans', deletedAt)
         await tombstoneAll(tx, 'recovery_periods', deletedAt)
-        for (const period of extras.recoveryPeriods) await this.insertRecovery(period, tx)
+        for (const period of extras.recoveryPeriods) await this.saveRecovery(undefined, period, tx)
       }
       if (extras.focusPeriods) {
         await this.writeFocus({ periods: extras.focusPeriods, decisions: extras.focusDecisions ?? [] }, tx)
@@ -763,80 +748,26 @@ export class HabitStore {
     return period
   }
 
-  /**
-   * Starts a recovery period: each listed habit is paused or kept at its minimum version from
-   * the start date (which can be in the past) until the end date, or until it is brought back.
-   * Refused when it overlaps another period, for an archived habit, or for Minimum on a habit
-   * with no minimum version.
-   */
+  /** Starts a recovery period (rules in `api/recovery-changes.ts`). */
   startRecovery(input: RecoveryStartInput): Promise<RecoveryPeriod> {
     return this.db.transaction(async (tx) => {
-      const overlap = findOverlap(await this.listRecoveries(tx), input.startDate, input.endDate)
-      if (overlap) {
-        const end = recoveryEndOf(overlap)
-        throw new InvalidInputError(
-          end === undefined
-            ? `A recovery period is already open since ${overlap.startDate}. Bring its habits back first, or change it.`
-            : `This overlaps the recovery period from ${overlap.startDate} to ${end}.`,
-        )
-      }
-      for (const { habitId, mode } of input.habits) {
-        const habit = await this.getHabit(habitId, tx)
-        if (habit.archivedDate !== undefined && habit.archivedDate <= input.startDate) {
-          throw new InvalidInputError(`${habit.name} is archived. Bring it back first, or leave it out.`)
-        }
-        if (mode === 'MINIMUM') assertHasMinimum(habit)
-      }
-      const id = randomUUID()
-      const timestamp = this.now().toISOString()
-      await tx.run(
-        'INSERT INTO recovery_periods (id, start_date, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-        [id, input.startDate, input.note ?? null, timestamp, timestamp],
+      const period = startRecovery(
+        await this.listRecoveries(tx),
+        await this.listHabits(tx),
+        input,
+        randomUUID,
       )
-      for (const { habitId, mode } of input.habits) {
-        await this.insertSpan(tx, {
-          periodId: id,
-          habitId,
-          mode,
-          startDate: input.startDate,
-          endDate: input.endDate,
-        })
-      }
-      return this.getRecovery(id, tx)
+      await this.saveRecovery(undefined, period, tx)
+      return this.getRecovery(period.id, tx)
     })
   }
 
-  /**
-   * Brings habits back from a recovery period: they count again from `resumeDate`. With
-   * `minimumFirstWeek`, the ones that have a minimum version spend their first week at it.
-   * Habits left out stay in recovery: nothing restarts without being chosen.
-   */
+  /** Brings the chosen habits back from a period; the others stay in recovery. */
   endRecovery(input: RecoveryEndInput): Promise<RecoveryPeriod> {
     return this.db.transaction(async (tx) => {
-      const period = await this.getRecovery(input.periodId, tx)
-      for (const habitId of input.habitIds) {
-        const habit = await this.getHabit(habitId, tx)
-        const running = period.spans.find(
-          (span) =>
-            span.habitId === habitId && (span.endDate === undefined || span.endDate >= input.resumeDate),
-        )
-        if (!running)
-          throw new InvalidInputError(`${habit.name} isn't in this recovery period, or is already back.`)
-        if (input.resumeDate <= running.startDate) {
-          throw new InvalidInputError(`${habit.name} can come back from ${addDays(running.startDate, 1)} on.`)
-        }
-        await this.closeSpan(tx, running.id, addDays(input.resumeDate, -1))
-        if (input.minimumFirstWeek && supportsMinimum(habit.target.type) && habit.minimumVersion) {
-          await this.insertSpan(tx, {
-            periodId: period.id,
-            habitId,
-            mode: 'MINIMUM',
-            startDate: input.resumeDate,
-            endDate: addDays(input.resumeDate, RETURN_AT_MINIMUM_DAYS - 1),
-          })
-        }
-      }
-      return this.getRecovery(period.id, tx)
+      const before = await this.getRecovery(input.periodId, tx)
+      await this.saveRecovery(before, endRecovery(before, await this.listHabits(tx), input, randomUUID), tx)
+      return this.getRecovery(before.id, tx)
     })
   }
 
@@ -848,34 +779,9 @@ export class HabitStore {
     fromDate: IsoDate,
   ): Promise<RecoveryPeriod> {
     return this.db.transaction(async (tx) => {
-      const period = await this.getRecovery(periodId, tx)
+      const before = await this.getRecovery(periodId, tx)
       const habit = await this.getHabit(habitId, tx)
-      if (mode === 'MINIMUM') assertHasMinimum(habit)
-      const running = period.spans.find(
-        (span) =>
-          span.habitId === habitId &&
-          span.startDate <= fromDate &&
-          (span.endDate === undefined || span.endDate >= fromDate),
-      )
-      if (!running) throw new InvalidInputError(`${habit.name} isn't in this recovery period on ${fromDate}.`)
-      if (running.mode !== mode) {
-        if (running.startDate === fromDate) {
-          await tx.run('UPDATE recovery_spans SET mode = ?, updated_at = ? WHERE id = ?', [
-            mode,
-            this.now().toISOString(),
-            running.id,
-          ])
-        } else {
-          await this.closeSpan(tx, running.id, addDays(fromDate, -1))
-          await this.insertSpan(tx, {
-            periodId,
-            habitId,
-            mode,
-            startDate: fromDate,
-            endDate: running.endDate,
-          })
-        }
-      }
+      await this.saveRecovery(before, changeRecoveryMode(before, habit, mode, fromDate, randomUUID), tx)
       return this.getRecovery(periodId, tx)
     })
   }
@@ -906,15 +812,27 @@ export class HabitStore {
     })
   }
 
-  private async insertRecovery(period: RecoveryPeriod, q: SqlDriver): Promise<void> {
+  /**
+   * Writes a period as a change returned it: the period row when it is new or its note changed,
+   * and only the spans that are new or changed, so untouched rows keep their sync versions.
+   */
+  private async saveRecovery(
+    before: RecoveryPeriod | undefined,
+    after: RecoveryPeriod,
+    q: SqlDriver,
+  ): Promise<void> {
     const timestamp = this.now().toISOString()
-    await q.run(
-      `INSERT INTO recovery_periods (id, start_date, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET start_date = excluded.start_date, note = excluded.note,
-         updated_at = excluded.updated_at, deleted_at = NULL`,
-      [period.id, period.startDate, period.note ?? null, timestamp, timestamp],
-    )
-    for (const span of period.spans) {
+    if (!before || before.startDate !== after.startDate || before.note !== after.note) {
+      await q.run(
+        `INSERT INTO recovery_periods (id, start_date, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET start_date = excluded.start_date, note = excluded.note,
+           updated_at = excluded.updated_at, deleted_at = NULL`,
+        [after.id, after.startDate, after.note ?? null, timestamp, timestamp],
+      )
+    }
+    const saved = new Map((before?.spans ?? []).map((span) => [span.id, JSON.stringify(span)]))
+    for (const span of after.spans) {
+      if (saved.get(span.id) === JSON.stringify(span)) continue
       await q.run(
         `INSERT INTO recovery_spans (id, period_id, habit_id, mode, start_date, end_date, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -923,7 +841,7 @@ export class HabitStore {
            updated_at = excluded.updated_at, deleted_at = NULL`,
         [
           span.id,
-          period.id,
+          after.id,
           span.habitId,
           span.mode,
           span.startDate,
@@ -933,41 +851,6 @@ export class HabitStore {
         ],
       )
     }
-  }
-
-  private async insertSpan(
-    q: SqlDriver,
-    span: {
-      periodId: string
-      habitId: string
-      mode: RecoveryMode
-      startDate: IsoDate
-      endDate: IsoDate | undefined
-    },
-  ): Promise<void> {
-    const timestamp = this.now().toISOString()
-    await q.run(
-      `INSERT INTO recovery_spans (id, period_id, habit_id, mode, start_date, end_date, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        randomUUID(),
-        span.periodId,
-        span.habitId,
-        span.mode,
-        span.startDate,
-        span.endDate ?? null,
-        timestamp,
-        timestamp,
-      ],
-    )
-  }
-
-  private async closeSpan(q: SqlDriver, spanId: string, endDate: IsoDate): Promise<void> {
-    await q.run('UPDATE recovery_spans SET end_date = ?, updated_at = ? WHERE id = ?', [
-      endDate,
-      this.now().toISOString(),
-      spanId,
-    ])
   }
 
   private nowMs(): number {

@@ -187,12 +187,27 @@ describe('IPC handlers', () => {
 
   it('marks every write channel as data-changing', async () => {
     const writes = Object.values(IpcChannel).filter((c) =>
-      /:(create|update|archive|unarchive|reorder|set|clear|decide|delete|add-rule|delete-rule|set-enabled|confirm-import|now)$/.test(
+      /:(create|update|archive|unarchive|reorder|set|clear|decide|delete|add-rule|delete-rule|set-enabled|confirm-import|now|start|end|change-mode)$/.test(
         c,
       ),
     )
     const expected = writes.filter((c) => c !== IpcChannel.preferencesUpdate)
     expect([...DATA_CHANGING_CHANNELS].sort()).toEqual(expected.sort())
+  })
+
+  it('parses recovery input before it reaches the store', async () => {
+    await expect(call(IpcChannel.recoveryStart, { startDate: 'soon', habits: [] })).rejects.toThrow(
+      InvalidInputError,
+    )
+    await expect(call(IpcChannel.recoveryEnd, { periodId: 'p', resumeDate: '2026-11-27' })).rejects.toThrow(
+      InvalidInputError,
+    )
+    await expect(call(IpcChannel.recoveryChangeMode, 'p', 'h', 'OFF', '2026-11-27')).rejects.toThrow(
+      InvalidInputError,
+    )
+    await expect(call(IpcChannel.recoveryUpdateNote, 'p', 5)).rejects.toThrow(InvalidInputError)
+    await expect(call(IpcChannel.recoveryDelete, '')).rejects.toThrow(InvalidInputError)
+    await expect(call(IpcChannel.recoveryList)).resolves.toEqual([])
   })
 
   it('parses sync input before it reaches the sync service', async () => {

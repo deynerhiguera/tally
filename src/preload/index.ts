@@ -74,6 +74,15 @@ const api: TallyApi = {
     list: () => ipcRenderer.invoke(IpcChannel.reviewsList),
     save: (review) => ipcRenderer.invoke(IpcChannel.reviewsSave, review),
   },
+  recovery: {
+    list: () => ipcRenderer.invoke(IpcChannel.recoveryList),
+    start: (input) => ipcRenderer.invoke(IpcChannel.recoveryStart, input),
+    end: (input) => ipcRenderer.invoke(IpcChannel.recoveryEnd, input),
+    changeMode: (periodId, habitId, mode, fromDate) =>
+      ipcRenderer.invoke(IpcChannel.recoveryChangeMode, periodId, habitId, mode, fromDate),
+    updateNote: (periodId, note) => ipcRenderer.invoke(IpcChannel.recoveryUpdateNote, periodId, note),
+    delete: (periodId) => ipcRenderer.invoke(IpcChannel.recoveryDelete, periodId),
+  },
 }
 
 contextBridge.exposeInMainWorld('tally', api)

@@ -8,6 +8,10 @@ import {
   parseFocusDecisionInput,
   parseGoalInput,
   parseGoalRuleInput,
+  parseRecoveryEnd,
+  parseRecoveryMode,
+  parseRecoveryNote,
+  parseRecoveryStart,
   parseWeeklyReview,
 } from '@shared/api/parse'
 import {
@@ -97,6 +101,19 @@ export function createIpcHandlers({
     [IpcChannel.goalsDeleteRule]: (ruleId) => store().deleteGoalRule(parseId(ruleId, 'ruleId')),
     [IpcChannel.reviewsList]: () => store().listReviews(),
     [IpcChannel.reviewsSave]: (review) => store().saveReview(parseWeeklyReview(review)),
+    [IpcChannel.recoveryList]: () => store().listRecoveries(),
+    [IpcChannel.recoveryStart]: (input) => store().startRecovery(parseRecoveryStart(input)),
+    [IpcChannel.recoveryEnd]: (input) => store().endRecovery(parseRecoveryEnd(input)),
+    [IpcChannel.recoveryChangeMode]: (periodId, habitId, mode, fromDate) =>
+      store().changeRecoveryMode(
+        parseId(periodId, 'periodId'),
+        parseId(habitId, 'habitId'),
+        parseRecoveryMode(mode),
+        parseDate(fromDate, 'fromDate'),
+      ),
+    [IpcChannel.recoveryUpdateNote]: (periodId, note) =>
+      store().updateRecoveryNote(parseId(periodId, 'periodId'), parseRecoveryNote(note)),
+    [IpcChannel.recoveryDelete]: (periodId) => store().deleteRecovery(parseId(periodId, 'periodId')),
     [IpcChannel.syncStatus]: () => sync.status(),
     [IpcChannel.syncConfigure]: (config) => sync.configure(parseSyncConfig(config)),
     [IpcChannel.syncSignIn]: (email, password) => {
