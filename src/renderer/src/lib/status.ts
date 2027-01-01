@@ -19,6 +19,10 @@ export function statusLabel(target: HabitTarget, status: DayStatus): string {
       return isLimit(target) ? 'On track' : 'To do'
     case 'partial':
       return 'Not scored (partial period)'
+    case 'paused':
+      return 'Paused'
+    case 'rest':
+      return 'Optional'
     case 'tracked':
       return 'Logged'
     case 'untracked':

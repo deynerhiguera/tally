@@ -14,17 +14,39 @@ export interface WeeklyReview {
   missedTwice: string
   /** What needs to change? */
   needsChange: string
+  /**
+   * `RECOVERY`: a review written during a recovery period, with the recovery questions (see
+   * `RECOVERY_REVIEW_QUESTIONS`) stored in the same three fields. Absent for the usual review.
+   */
+  mode?: 'RECOVERY'
 }
 
 /** Longest answer to one review question. */
 export const MAX_REVIEW_ANSWER_LENGTH = 2000
+
+/** The fields that hold a review's three answers. */
+export type ReviewAnswerField = 'committed' | 'missedTwice' | 'needsChange'
 
 /** The three review questions, in order, with the field each answer is stored in. */
 export const REVIEW_QUESTIONS = [
   { field: 'committed', label: 'What did I commit to?' },
   { field: 'missedTwice', label: 'What did I miss twice?' },
   { field: 'needsChange', label: 'What needs to change?' },
-] as const satisfies readonly { field: keyof Omit<WeeklyReview, 'weekStart'>; label: string }[]
+] as const satisfies readonly { field: ReviewAnswerField; label: string }[]
+
+/** The gentler questions of a review during recovery, in the same three fields. */
+export const RECOVERY_REVIEW_QUESTIONS = [
+  { field: 'committed', label: 'How am I?' },
+  { field: 'missedTwice', label: 'What is my one non-negotiable?' },
+  { field: 'needsChange', label: 'What do I need?' },
+] as const satisfies readonly { field: ReviewAnswerField; label: string }[]
+
+/** The questions a review answers: the recovery ones for a recovery review. */
+export function reviewQuestions(
+  review: Pick<WeeklyReview, 'mode'>,
+): typeof REVIEW_QUESTIONS | typeof RECOVERY_REVIEW_QUESTIONS {
+  return review.mode === 'RECOVERY' ? RECOVERY_REVIEW_QUESTIONS : REVIEW_QUESTIONS
+}
 
 /** Returns a list of problems; empty means the review is valid. */
 export function validateReview(review: WeeklyReview): string[] {

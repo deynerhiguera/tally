@@ -1,6 +1,7 @@
 import { addDays, eachDay, monthEndOf, monthStartOf, type IsoDate } from './date'
 import { evaluateDay, type LogIndex } from './evaluate'
 import { isDoneValue, type Habit } from './habit'
+import { recoveryModeOn } from './recovery'
 import { streakUnit } from './stats'
 
 /**
@@ -66,10 +67,14 @@ export function isFocusDoneOn(habit: Habit, logs: LogIndex, date: IsoDate, today
   return status === 'success' || status === 'tracked'
 }
 
-export type FocusDayMark = 'done' | 'missed' | 'open' | 'future'
+/**
+ * One day of the focus: done, missed, today not done yet, an optional minimum day during recovery
+ * that wasn't done (`rest`, never a miss), or still to come. Paused days aren't focus days at all.
+ */
+export type FocusDayMark = 'done' | 'missed' | 'open' | 'rest' | 'future'
 
 export interface FocusProgress {
-  /** Day number of the focus today (1 on the start day); 0 before it starts. */
+  /** Day number of the focus today (1 on the start day); 0 before it starts. Paused days don't count. */
   day: number
   /** One mark per day of the first 30: done, missed, today not done yet, or still to come. */
   firstDays: FocusDayMark[]
@@ -87,15 +92,21 @@ export function focusProgress(
   today: IsoDate,
 ): FocusProgress {
   const lastDay = focus.endDate !== undefined && focus.endDate <= today ? addDays(focus.endDate, -1) : today
-  const days = eachDay(focus.startDate, lastDay)
+  // Paused days (recovery) are skipped: the 30 and 66 days count focus days, not calendar days.
+  // Days still to come always count, since an open pause can't be known to end.
+  const isFocusDay = (day: IsoDate) => day > lastDay || recoveryModeOn(habit, day) !== 'PAUSED'
+  const days = eachDay(focus.startDate, lastDay).filter(isFocusDay)
   const done = new Set(days.filter((day) => isFocusDoneOn(habit, logs, day, today)))
-  const firstDays = eachDay(focus.startDate, addDays(focus.startDate, FOCUS_FIRST_DAYS - 1)).map(
-    (day): FocusDayMark => {
-      if (done.has(day)) return 'done'
-      if (day > lastDay) return 'future'
-      return day === today ? 'open' : 'missed'
-    },
-  )
+  const first: IsoDate[] = []
+  for (let day = focus.startDate; first.length < FOCUS_FIRST_DAYS; day = addDays(day, 1)) {
+    if (isFocusDay(day)) first.push(day)
+  }
+  const firstDays = first.map((day): FocusDayMark => {
+    if (done.has(day)) return 'done'
+    if (day > lastDay) return 'future'
+    if (recoveryModeOn(habit, day) === 'MINIMUM') return 'rest'
+    return day === today ? 'open' : 'missed'
+  })
   return {
     day: days.length,
     firstDays,
