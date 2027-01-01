@@ -11,6 +11,8 @@ export const SYNC_KINDS = [
   'review',
   'focus_period',
   'focus_decision',
+  'recovery_period',
+  'recovery_span',
 ] as const
 
 export type SyncKind = (typeof SYNC_KINDS)[number]
@@ -69,13 +71,23 @@ export const SYNC_TABLES: Readonly<Record<SyncKind, SyncTable>> = {
   review: {
     table: 'weekly_reviews',
     key: ['week_start'],
-    columns: ['committed', 'missed_twice', 'needs_change', 'created_at', 'updated_at'],
+    columns: ['committed', 'missed_twice', 'needs_change', 'created_at', 'updated_at', 'mode'],
   },
   focus_period: { table: 'focus_periods', key: ['id'], columns: ['habit_id', 'start_date', 'end_date'] },
   focus_decision: {
     table: 'focus_decisions',
     key: ['focus_id', 'month'],
     columns: ['decision', 'note', 'decided_on'],
+  },
+  recovery_period: {
+    table: 'recovery_periods',
+    key: ['id'],
+    columns: ['start_date', 'note', 'created_at', 'updated_at'],
+  },
+  recovery_span: {
+    table: 'recovery_spans',
+    key: ['id'],
+    columns: ['period_id', 'habit_id', 'mode', 'start_date', 'end_date', 'created_at', 'updated_at'],
   },
 }
 
@@ -88,4 +100,6 @@ export const SYNC_KIND_LABELS: Readonly<Record<SyncKind, string>> = {
   review: 'Weekly reviews',
   focus_period: 'Focus periods',
   focus_decision: 'Focus decisions',
+  recovery_period: 'Recovery periods',
+  recovery_span: 'Recovery habits',
 }

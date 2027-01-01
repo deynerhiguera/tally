@@ -116,6 +116,7 @@ describe('BackupService', () => {
       focusDecisions: [],
       goals: [],
       goalRules: [],
+      recoveryPeriods: [],
     })
     expect(readdirSync(join(dir, 'safety'))).toEqual(['before-import-2026-11-27T10-00-00-000Z.json'])
     expect(JSON.parse(readFileSync(safetyBackupPath, 'utf8')).habits[0].name).toBe('Anki')
