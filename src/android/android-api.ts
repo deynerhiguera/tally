@@ -16,6 +16,10 @@ import {
   parseIdList,
   parseOptionalText,
   parsePreferencesChange,
+  parseRecoveryEnd,
+  parseRecoveryMode,
+  parseRecoveryNote,
+  parseRecoveryStart,
   parseSyncConfig,
   parseWeeklyReview,
 } from '@shared/api/parse'
@@ -190,6 +194,23 @@ export async function createAndroidApi(version: string): Promise<TallyApi> {
     reviews: {
       list: () => store().listReviews(),
       save: async (review) => changed(store().saveReview(parseWeeklyReview(review))),
+    },
+    recovery: {
+      list: () => store().listRecoveries(),
+      start: async (input) => changed(store().startRecovery(parseRecoveryStart(input))),
+      end: async (input) => changed(store().endRecovery(parseRecoveryEnd(input))),
+      changeMode: async (periodId, habitId, mode, fromDate) =>
+        changed(
+          store().changeRecoveryMode(
+            parseId(periodId, 'periodId'),
+            parseId(habitId, 'habitId'),
+            parseRecoveryMode(mode),
+            parseDate(fromDate, 'fromDate'),
+          ),
+        ),
+      updateNote: async (periodId, note) =>
+        changed(store().updateRecoveryNote(parseId(periodId, 'periodId'), parseRecoveryNote(note))),
+      delete: async (periodId) => changed(store().deleteRecovery(parseId(periodId, 'periodId'))),
     },
     preferences: {
       get: async () => toPreferences(settings.get()),

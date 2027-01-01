@@ -1199,6 +1199,114 @@ p.minimum-version {
   min-width: 64px;
 }
 
+/* Recovery: a paused day is hatched and muted (neutral, not a miss); an optional minimum day
+   gets a soft dashed outline. */
+.cell-paused button,
+.swatch.cell-paused {
+  background: repeating-linear-gradient(135deg, var(--pending-bg) 0 3px, transparent 3px 6px);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.cell-rest button,
+.swatch.cell-rest {
+  outline: 1px dashed var(--muted);
+  outline-offset: -3px;
+  color: var(--muted);
+}
+
+.status-paused,
+.status-rest {
+  color: var(--muted);
+}
+
+.recovery-banner {
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.recovery-banner p {
+  margin: 0;
+}
+
+.recovery-banner a {
+  color: var(--accent);
+}
+
+.recovery-banner ul {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.recovery-banner p + p {
+  margin-top: 8px;
+}
+
+.recovery-habits {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recovery-habits li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.recovery-habits .habit-label {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.recovery-habits .habit-label input {
+  width: auto;
+  margin: 0;
+}
+
+.recovery-habits select {
+  width: 240px;
+}
+
+.recovery-open h3 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+
+.recovery-open .button-row,
+.recovery-form .button-row {
+  margin-top: 12px;
+}
+
+.recovery-past {
+  margin-top: 16px;
+}
+
+.recovery-form .reminder-row {
+  margin-bottom: 12px;
+}
+
+.recovery-past summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.recovery-habits select,
+.recovery-habits input[type='text'] {
+  max-width: 100%;
+}
+
 /* A day done with the minimum version: same color as a success, lighter. */
 .cell.cell-minimum button,
 .swatch.cell-minimum {
@@ -1373,6 +1481,13 @@ p.minimum-version {
 
 .focus-day.open {
   box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* Recovery: an unlogged minimum day is optional, never a miss. */
+.focus-day.rest {
+  outline: 1px dashed var(--muted);
+  outline-offset: -2px;
+  background: transparent;
 }
 
 .focus-goal {

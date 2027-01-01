@@ -1,9 +1,16 @@
 import type { IsoDate, Weekday } from '../domain/date'
-import type { Area, Habit, HabitKind, HabitLog, HabitTarget } from '../domain/habit'
+import type { Area, Habit, HabitKind, HabitLog, HabitTarget, RecoveryMode } from '../domain/habit'
 import type { FocusDecision, FocusPeriod } from '../domain/focus'
 import type { Goal, GoalRule } from '../domain/goal'
+import type { RecoveryPeriod } from '../domain/recovery'
 import type { WeeklyReview } from '../domain/review'
-import type { FocusDecisionInput, GoalInput, GoalRuleInput } from './parse'
+import type {
+  FocusDecisionInput,
+  GoalInput,
+  GoalRuleInput,
+  RecoveryEndInput,
+  RecoveryStartInput,
+} from './parse'
 
 /** Fields the user edits. The id and archive state are managed by the repository. */
 export interface HabitInput {
@@ -79,6 +86,26 @@ export interface HabitRepository {
     list(): Promise<WeeklyReview[]>
     /** Creates or replaces the review of that week. A review with no answers is removed instead. */
     save(review: WeeklyReview): Promise<void>
+  }
+  /** Recovery mode: periods when habits are paused or kept at their minimum (injury, illness). */
+  recovery: {
+    /** Every recovery period with its habits' spans, newest first. */
+    list(): Promise<RecoveryPeriod[]>
+    /** Refused when it overlaps another period, for archived habits, or Minimum without a minimum version. */
+    start(input: RecoveryStartInput): Promise<RecoveryPeriod>
+    /** Brings the chosen habits back; the others stay in recovery. */
+    end(input: RecoveryEndInput): Promise<RecoveryPeriod>
+    /** Switches a habit in the period to another mode from `fromDate` on. */
+    changeMode(
+      periodId: string,
+      habitId: string,
+      mode: RecoveryMode,
+      fromDate: IsoDate,
+    ): Promise<RecoveryPeriod>
+    /** Changes the private note; an empty note removes it. */
+    updateNote(periodId: string, note: string): Promise<RecoveryPeriod>
+    /** Deletes a period made by mistake: its days count as usual again. */
+    delete(periodId: string): Promise<void>
   }
 }
 

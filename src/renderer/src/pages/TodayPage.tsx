@@ -13,6 +13,7 @@ import { supportsMinimum, type Habit, type HabitLog, type LogValue } from '@shar
 import { MISS_LOOKBACK_DAYS, missState, type MissState } from '@shared/domain/miss-twice'
 import type { FocusState } from '@shared/api/habit-repository'
 import { pendingFocusDecision } from '@shared/domain/focus'
+import { recoveryModeOn } from '@shared/domain/recovery'
 import { useDataVersion } from '../api/data-version'
 import { useApi } from '../api/useApi'
 import { FocusCard } from '../components/FocusCard'
@@ -144,8 +145,12 @@ export function TodayPage() {
 
   const goTo = (next: IsoDate) => setParams(next === current ? {} : { date: next })
 
-  const rows: Row[] = (habits ?? [])
-    .filter((habit) => isActiveOn(habit, date))
+  const active = (habits ?? []).filter((habit) => isActiveOn(habit, date))
+  // Recovery: paused habits leave the list; habits at their minimum stay, gently.
+  const paused = active.filter((habit) => recoveryModeOn(habit, date) === 'PAUSED')
+  const atMinimum = active.filter((habit) => recoveryModeOn(habit, date) === 'MINIMUM')
+  const rows: Row[] = active
+    .filter((habit) => recoveryModeOn(habit, date) !== 'PAUSED')
     .map((habit) => {
       const index = indexLogs(logs.filter((log) => log.habitId === habit.id))
       return {
@@ -159,6 +164,36 @@ export function TodayPage() {
       }
     })
   const count = (status: DayStatus) => rows.filter((row) => row.status === status).length
+
+  function renderRecovery() {
+    if (paused.length === 0 && atMinimum.length === 0) return null
+    return (
+      <section className="recovery-banner" aria-label="Recovery mode">
+        <p>
+          <strong>Recovery mode.</strong> Take care of yourself first.{' '}
+          {atMinimum.length > 0
+            ? 'Only these minimum versions are on today, and skipping them is fine:'
+            : 'Every habit is resting today.'}
+        </p>
+        {atMinimum.length > 0 && (
+          <ul>
+            {atMinimum.map((habit) => (
+              <li key={habit.id}>
+                <strong>{habit.name}</strong>
+                <span className="muted"> · {habit.minimumVersion}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {paused.length > 0 && (
+          <p className="muted">
+            {paused.length} {paused.length === 1 ? 'habit is' : 'habits are'} paused.{' '}
+            <Link to="/settings#recovery">Manage recovery</Link>
+          </p>
+        )}
+      </section>
+    )
+  }
 
   function renderFocus() {
     const currentFocus = focus?.state.current
@@ -271,17 +306,24 @@ export function TodayPage() {
 
       {habits === null ? (
         <p className="muted">Loading…</p>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && paused.length === 0 ? (
         <div className="empty">
           <p>No habits to log on this day.</p>
           <Link to="/habits/new">Create a habit</Link>
         </div>
       ) : (
         <>
+          {renderRecovery()}
           {date === current && renderFocus()}
           <p className="summary" aria-label="Summary">
             <strong>{count('success')}</strong> done · <strong>{count('pending')}</strong> to do ·{' '}
             <strong>{count('fail')}</strong> missed
+            {count('rest') > 0 && (
+              <>
+                {' '}
+                · <strong>{count('rest')}</strong> optional
+              </>
+            )}
           </p>
           <ul className="today-list" aria-label="Habits for the day">
             {withAreaHeadings(rows, (row) => row.habit.area).map((entry) =>

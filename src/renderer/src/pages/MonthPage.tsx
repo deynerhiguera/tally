@@ -218,8 +218,18 @@ export function MonthPage() {
             days.some((day) => evaluateDay(habit, index, day.date, current) === 'partial'),
           ) && (
             <li>
-              <span className="swatch cell-partial" /> Partial week or month, not scored
+              <span className="swatch cell-partial" /> Partial week or month, not a miss
             </li>
+          )}
+          {rows.some(({ habit }) => habit.recovery !== undefined) && (
+            <>
+              <li>
+                <span className="swatch cell-paused" /> Paused (recovery)
+              </li>
+              <li>
+                <span className="swatch cell-rest" /> Optional (recovery)
+              </li>
+            </>
           )}
           {rows.some(({ habit }) => habit.minimumVersion !== undefined) && (
             <li>

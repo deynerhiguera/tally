@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ImportPreview, Preferences } from '@shared/api/tally-api'
 import { isTimeOfDay } from '@shared/domain/time'
 import { useApi } from '../api/useApi'
+import { RecoverySection } from '../components/RecoverySection'
 import { SyncSection } from '../components/SyncSection'
 import { useDemo } from '../api/useDemo'
 import { usePlatform } from '../api/usePlatform'
@@ -23,6 +24,7 @@ export function SettingsPage() {
       <header className="page-header">
         <h1>Settings</h1>
       </header>
+      <RecoverySection />
       {mac && <ReminderSection {...preferences} />}
       {mac && <MissAlertSection {...preferences} />}
       {mac && <MenuBarSection {...preferences} />}

@@ -475,3 +475,13 @@ export function parseRecoveryEnd(value: unknown): RecoveryEndInput {
         : parseBoolean(value['minimumFirstWeek'], 'minimumFirstWeek'),
   }
 }
+
+export function parseRecoveryMode(value: unknown): RecoveryMode {
+  if (!isRecoveryMode(value)) fail(`mode must be one of ${RECOVERY_MODES.join(', ')}.`)
+  return value
+}
+
+/** A recovery note: trimmed, at most MAX_RECOVERY_NOTE_LENGTH characters; empty means none. */
+export function parseRecoveryNote(value: unknown): string | undefined {
+  return optionalText(value, 'note', MAX_RECOVERY_NOTE_LENGTH)
+}

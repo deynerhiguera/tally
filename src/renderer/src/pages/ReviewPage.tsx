@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { addDays, parseIsoDate, weekStartOf, type IsoDate } from '@shared/domain/date'
 import type { Habit, HabitLog } from '@shared/domain/habit'
+import { recoveryModeOn } from '@shared/domain/recovery'
 import {
   MAX_REVIEW_ANSWER_LENGTH,
-  REVIEW_QUESTIONS,
+  reviewQuestions,
   summarizeWeek,
   type HabitWeek,
   type WeeklyReview,
@@ -96,6 +97,15 @@ export function ReviewPage() {
   const namesWhere = (state: HabitWeek['missedTwice']) =>
     weeks.filter((week) => week.missedTwice === state).map((week) => week.habit.name)
   const missedTwice = { thisWeek: namesWhere('this-week'), stillOpen: namesWhere('still-open') }
+  // A week with recovery days gets the recovery questions (a saved review keeps the ones it was written with).
+  const recoveryWeek = (habits ?? []).some((habit) =>
+    [0, 1, 2, 3, 4, 5, 6].some((i) => recoveryModeOn(habit, addDays(weekStart, i)) !== null),
+  )
+  const initial: WeeklyReview = saved ?? {
+    ...emptyReview(weekStart),
+    ...(recoveryWeek && { mode: 'RECOVERY' as const }),
+  }
+  const recovery = initial.mode === 'RECOVERY'
 
   return (
     <section>
@@ -140,10 +150,10 @@ export function ReviewPage() {
         !error && <p className="muted">Loading…</p>
       ) : (
         <>
-          <WeekStats weeks={weeks} />
+          <WeekStats weeks={weeks} recovery={recovery} />
           <ReviewForm
-            key={weekStart}
-            initial={saved ?? emptyReview(weekStart)}
+            key={`${weekStart}-${initial.mode ?? 'standard'}`}
+            initial={initial}
             missedTwice={missedTwice}
             onSave={async (review) => {
               await api.reviews.save(review)
@@ -157,10 +167,11 @@ export function ReviewPage() {
   )
 }
 
-function WeekStats({ weeks }: { weeks: HabitWeek[] }) {
+function WeekStats({ weeks, recovery }: { weeks: HabitWeek[]; recovery: boolean }) {
   return (
     <section className="panel" aria-label="Week stats">
       <h2>How the week went</h2>
+      {recovery && <p className="muted">A recovery week: resting days don't count against you.</p>}
       {weeks.length === 0 ? (
         <p className="muted">No habits were active this week.</p>
       ) : (
@@ -171,13 +182,13 @@ function WeekStats({ weeks }: { weeks: HabitWeek[] }) {
                 <th scope="col">Habit</th>
                 <th scope="col">Result</th>
                 <th scope="col">Full / minimum</th>
-                <th scope="col">Missed twice</th>
+                {!recovery && <th scope="col">Missed twice</th>}
                 <th scope="col">Comebacks</th>
               </tr>
             </thead>
             <tbody>
               {weeks.map((week) => (
-                <tr key={week.habit.id} className={week.missedTwice ? 'missed-twice' : ''}>
+                <tr key={week.habit.id} className={!recovery && week.missedTwice ? 'missed-twice' : ''}>
                   <th scope="row">
                     <Link to={`/habits/${week.habit.id}`} className="habit-name">
                       {week.habit.name}
@@ -185,7 +196,7 @@ function WeekStats({ weeks }: { weeks: HabitWeek[] }) {
                   </th>
                   <td>{resultText(week)}</td>
                   <td>{week.efforts ? `${week.efforts.full} / ${week.efforts.minimum}` : '–'}</td>
-                  <td>{MISSED_TWICE_TEXT[week.missedTwice ?? 'none']}</td>
+                  {!recovery && <td>{MISSED_TWICE_TEXT[week.missedTwice ?? 'none']}</td>}
                   <td>{week.comebacks}</td>
                 </tr>
               ))}
@@ -230,10 +241,12 @@ function ReviewForm({ initial, missedTwice, onSave }: ReviewFormProps) {
     missedTwice.stillOpen.length > 0 && `Still open from last week: ${missedTwice.stillOpen.join(', ')}.`,
   ].filter((part) => part !== false)
   const hint = parts.length > 0 ? parts.join(' ') : 'Nothing was missed twice this week.'
+  const recovery = initial.mode === 'RECOVERY'
 
   return (
     <form className="panel review-form" aria-label="Review" onSubmit={(event) => void submit(event)}>
-      {REVIEW_QUESTIONS.map(({ field, label }) => (
+      {recovery && <h2>Recovery review</h2>}
+      {reviewQuestions(initial).map(({ field, label }) => (
         <label key={field} className="field">
           <span>{label}</span>
           <textarea
@@ -244,7 +257,7 @@ function ReviewForm({ initial, missedTwice, onSave }: ReviewFormProps) {
             }}
             maxLength={MAX_REVIEW_ANSWER_LENGTH}
             rows={3}
-            placeholder={field === 'missedTwice' ? hint : undefined}
+            placeholder={field === 'missedTwice' && !recovery ? hint : undefined}
           />
         </label>
       ))}

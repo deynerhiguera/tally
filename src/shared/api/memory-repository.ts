@@ -3,7 +3,9 @@ import { validateLogValue, type Habit, type HabitLog } from '../domain/habit'
 import { isEmptyReview, type WeeklyReview } from '../domain/review'
 import type { FocusDecision, FocusPeriod } from '../domain/focus'
 import { fundingProblem, type Goal, type GoalRule } from '../domain/goal'
+import type { RecoveryPeriod } from '../domain/recovery'
 import { decideFocus, setFocus, toFocusState, type FocusData } from './focus-changes'
+import { changeRecoveryMode, endRecovery, startRecovery } from './recovery-changes'
 import type { HabitInput, HabitRepository } from './habit-repository'
 import {
   InvalidInputError,
@@ -14,6 +16,10 @@ import {
   parseHabitInput,
   parseHabitLog,
   parseId,
+  parseRecoveryEnd,
+  parseRecoveryMode,
+  parseRecoveryNote,
+  parseRecoveryStart,
   parseWeeklyReview,
 } from './parse'
 
@@ -30,8 +36,12 @@ export function createMemoryRepository(
     focusDecisions?: FocusDecision[]
     goals?: Goal[]
     goalRules?: GoalRule[]
+    recoveryPeriods?: RecoveryPeriod[]
   } = {},
 ): HabitRepository {
+  let recoveries: RecoveryPeriod[] = structuredClone(seed.recoveryPeriods ?? [])
+  let nextRecoveryId = 1
+  const newRecoveryId = () => `recovery-${nextRecoveryId++}`
   let habits: Habit[] = structuredClone(seed.habits ?? [])
   let logs: HabitLog[] = structuredClone(seed.logs ?? [])
   let reviews: WeeklyReview[] = structuredClone(seed.reviews ?? [])
@@ -52,6 +62,36 @@ export function createMemoryRepository(
     const habit = habits.find((h) => h.id === id)
     if (!habit) throw new InvalidInputError(`Habit ${id} does not exist.`)
     return habit
+  }
+
+  /** Habits as the store reads them: with the spans of their recovery periods. */
+  function withRecovery(list: readonly Habit[]): Habit[] {
+    return list.map((habit) => {
+      const spans = recoveries
+        .flatMap((period) =>
+          period.spans
+            .filter((span) => span.habitId === habit.id)
+            .map(({ mode, startDate, endDate }) => ({
+              periodId: period.id,
+              mode,
+              startDate,
+              ...(endDate === undefined ? {} : { endDate }),
+            })),
+        )
+        .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      return spans.length > 0 ? { ...habit, recovery: spans } : habit
+    })
+  }
+
+  function findRecovery(id: string): RecoveryPeriod {
+    const period = recoveries.find((p) => p.id === id)
+    if (!period) throw new InvalidInputError(`Recovery period ${id} does not exist.`)
+    return period
+  }
+
+  function saveRecovery(period: RecoveryPeriod): Promise<RecoveryPeriod> {
+    recoveries = [...recoveries.filter((p) => p.id !== period.id), period]
+    return copy(period)
   }
 
   function findGoal(id: string): Goal {
@@ -79,7 +119,7 @@ export function createMemoryRepository(
 
   return {
     habits: {
-      list: () => copy(habits),
+      list: () => copy(withRecovery(habits)),
       async create(input: HabitInput) {
         const habit: Habit = { id: `habit-${nextId++}`, ...parseHabit(input) }
         habits = [...habits, habit]
@@ -182,6 +222,36 @@ export function createMemoryRepository(
         const review = parseWeeklyReview(input)
         reviews = reviews.filter((r) => r.weekStart !== review.weekStart)
         if (!isEmptyReview(review)) reviews.push(review)
+      },
+    },
+    recovery: {
+      list: () => copy([...recoveries].sort((a, b) => b.startDate.localeCompare(a.startDate))),
+      start: async (input) =>
+        saveRecovery(startRecovery(recoveries, habits, parseRecoveryStart(input), newRecoveryId)),
+      end: async (input) => {
+        const parsed = parseRecoveryEnd(input)
+        return saveRecovery(endRecovery(findRecovery(parsed.periodId), habits, parsed, newRecoveryId))
+      },
+      changeMode: async (periodId, habitId, mode, fromDate) =>
+        saveRecovery(
+          changeRecoveryMode(
+            findRecovery(periodId),
+            find(habitId),
+            parseRecoveryMode(mode),
+            parseDate(fromDate),
+            newRecoveryId,
+          ),
+        ),
+      updateNote: async (periodId, note) => {
+        const period = { ...findRecovery(periodId) }
+        const parsed = parseRecoveryNote(note)
+        if (parsed === undefined) delete period.note
+        else period.note = parsed
+        return saveRecovery(period)
+      },
+      delete: async (periodId) => {
+        findRecovery(periodId)
+        recoveries = recoveries.filter((p) => p.id !== periodId)
       },
     },
   }

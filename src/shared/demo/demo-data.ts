@@ -9,6 +9,7 @@ import {
 } from '../domain/date'
 import type { Area, Habit, HabitLog, LogValue, ScaleLevel } from '../domain/habit'
 import type { FocusDecision, FocusPeriod } from '../domain/focus'
+import type { RecoveryPeriod } from '../domain/recovery'
 import { defaultGoalYear, quarterOf, type Goal, type GoalRule } from '../domain/goal'
 import type { WeeklyReview } from '../domain/review'
 import type { TimeOfDay } from '../domain/time'
@@ -50,6 +51,7 @@ export function createDemoData(today: IsoDate): {
   focusDecisions: FocusDecision[]
   goals: Goal[]
   goalRules: GoalRule[]
+  recoveryPeriods: RecoveryPeriod[]
 } {
   const start = addDays(today, -(DEMO_DAYS - 1))
   const random = createRandom(Number(today.replaceAll('-', '')))
@@ -260,5 +262,28 @@ export function createDemoData(today: IsoDate): {
     },
   ]
 
-  return { habits, logs, reviews, focusPeriods, focusDecisions, goals, goalRules }
+  // A week with the flu a month ago: basketball and mobility paused, Anki at its minimum.
+  // It's over, so Today looks normal; Month shows the paused and optional days.
+  const sickFrom = addDays(today, -30)
+  const sickTo = addDays(today, -24)
+  const recoveryPeriods: RecoveryPeriod[] = [
+    {
+      id: 'demo-recovery-1',
+      startDate: sickFrom,
+      note: 'Flu. Rest and water.',
+      spans: [
+        {
+          id: 'demo-span-1',
+          habitId: 'demo-basketball',
+          mode: 'PAUSED',
+          startDate: sickFrom,
+          endDate: sickTo,
+        },
+        { id: 'demo-span-2', habitId: 'demo-mobility', mode: 'PAUSED', startDate: sickFrom, endDate: sickTo },
+        { id: 'demo-span-3', habitId: 'demo-anki', mode: 'MINIMUM', startDate: sickFrom, endDate: sickTo },
+      ],
+    },
+  ]
+
+  return { habits, logs, reviews, focusPeriods, focusDecisions, goals, goalRules, recoveryPeriods }
 }

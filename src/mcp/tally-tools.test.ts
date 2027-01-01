@@ -595,3 +595,49 @@ describe('demo mode', () => {
     expect((await call('tally_get_logs', { from: '2026-11-27', to: '2026-11-27' })).logs).toEqual([])
   })
 })
+
+describe('recovery', () => {
+  it('starts a period, shows it in stats, lists it and brings habits back', async () => {
+    const started = await call('tally_start_recovery', {
+      startDate: '2026-11-25',
+      note: 'Flu',
+      habits: [{ habit: 'anki' }, { habit: 'basketball' }],
+    })
+    expect(started.started).toMatchObject({
+      startDate: '2026-11-25',
+      open: true,
+      note: 'Flu',
+      habits: [
+        { habit: 'Anki review', mode: 'PAUSED' },
+        { habit: 'Basketball', mode: 'PAUSED' },
+      ],
+    })
+    expect((await call('tally_list_habits')).habits[0]).toMatchObject({ recoveryToday: 'PAUSED' })
+    const day = await call('tally_get_day')
+    expect(day.habits.find((h: { name: string }) => h.name === 'Anki review').status).toMatch(/paused/i)
+    expect(
+      (await call('tally_start_recovery', { startDate: '2026-11-26', habits: [{ habit: 'sweets' }] })).error,
+    ).toContain('already open')
+
+    const ended = await call('tally_end_recovery', { habits: ['anki'], resumeDate: '2026-11-27' })
+    expect(ended.recovery.habits).toEqual([
+      expect.objectContaining({ habit: 'Anki review', endDate: '2026-11-26' }),
+      expect.not.objectContaining({ endDate: expect.anything() }),
+    ])
+    expect((await call('tally_list_recoveries')).recoveries).toHaveLength(1)
+    expect((await call('tally_end_recovery', { habits: ['anki'], periodId: 'nope' })).error).toContain(
+      'no open recovery period',
+    )
+  })
+
+  it('asks for a minimum version before Minimum', async () => {
+    expect(
+      (await call('tally_start_recovery', { habits: [{ habit: 'anki', mode: 'MINIMUM' }] })).error,
+    ).toContain('no minimum version')
+  })
+
+  it('saves a recovery review', async () => {
+    const saved = await call('tally_save_review', { committed: 'Tired', mode: 'RECOVERY' })
+    expect(saved.saved).toMatchObject({ committed: 'Tired', mode: 'RECOVERY' })
+  })
+})
