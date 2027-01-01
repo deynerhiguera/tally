@@ -8,9 +8,17 @@ import {
   parseGoalInput,
   parseGoalRuleInput,
   parseLogValue,
+  parseRecoveryEnd,
+  parseRecoveryStart,
   parseWeeklyReview,
 } from '@shared/api/parse'
 import { addDays, logicalDateOf, weekStartOf, WEEKDAYS, type IsoDate } from '@shared/domain/date'
+import {
+  MAX_RECOVERY_NOTE_LENGTH,
+  recoveryEndOf,
+  recoveryModeOn,
+  type RecoveryPeriod,
+} from '@shared/domain/recovery'
 import {
   isEmptyReview,
   MAX_REVIEW_ANSWER_LENGTH,
@@ -182,7 +190,8 @@ function describeTarget(habit: Habit): string {
   }
 }
 
-function summarizeHabit(habit: Habit) {
+function summarizeHabit(habit: Habit, current?: IsoDate) {
+  const recoveryToday = current === undefined ? null : recoveryModeOn(habit, current)
   return {
     id: habit.id,
     name: habit.name,
@@ -198,6 +207,27 @@ function summarizeHabit(habit: Habit) {
     ...(habit.minimumVersion !== undefined && { minimumVersion: habit.minimumVersion }),
     ...(habit.reward !== undefined && { reward: habit.reward }),
     ...(habit.goalId !== undefined && { goalId: habit.goalId }),
+    ...(recoveryToday !== null && { recoveryToday }),
+  }
+}
+
+/** A recovery period with habit names, as the recovery tools return it. */
+function describeRecovery(period: RecoveryPeriod, habits: readonly Habit[], current: IsoDate) {
+  const end = recoveryEndOf(period)
+  const name = (id: string) => habits.find((habit) => habit.id === id)?.name ?? id
+  return {
+    id: period.id,
+    startDate: period.startDate,
+    ...(end !== undefined && { endDate: end }),
+    open: end === undefined || end >= current,
+    ...(period.note !== undefined && { note: period.note }),
+    habits: period.spans.map((span) => ({
+      habitId: span.habitId,
+      habit: name(span.habitId),
+      mode: span.mode,
+      startDate: span.startDate,
+      ...(span.endDate !== undefined && { endDate: span.endDate }),
+    })),
   }
 }
 
@@ -383,7 +413,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         read(async (store) => ({
           habits: (await store.listHabits())
             .filter((habit) => args['includeArchived'] === true || habit.archivedDate === undefined)
-            .map(summarizeHabit),
+            .map((habit) => summarizeHabit(habit, today())),
         })),
     },
     {
@@ -415,7 +445,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           const days = typeof args['days'] === 'number' ? args['days'] : 14
           const since = addDays(end, -(days - 1))
           return {
-            habit: summarizeHabit(habit),
+            habit: summarizeHabit(habit, today()),
             unit: streakUnit(habit),
             currentStreak: currentStreak(habit, index, current),
             bestStreak: bestStreak(habit, index, current),
@@ -638,6 +668,12 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
         committed: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
         missedTwice: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
         needsChange: z.string().max(MAX_REVIEW_ANSWER_LENGTH).optional(),
+        mode: z
+          .enum(['RECOVERY', 'STANDARD'])
+          .optional()
+          .describe(
+            "RECOVERY asks instead: 'How am I?' (committed), 'What is my one non-negotiable?' (missedTwice), 'What do I need?' (needsChange). Default: the saved review's mode.",
+          ),
       },
       readOnly: false,
       run: (args) =>
@@ -647,7 +683,7 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
             throw new InvalidInputError('You can only review this week or past weeks.')
           const saved = (await store.listReviews()).find((review) => review.weekStart === weekStart)
           const changes = Object.fromEntries(
-            ['committed', 'missedTwice', 'needsChange'].flatMap((key) =>
+            ['committed', 'missedTwice', 'needsChange', 'mode'].flatMap((key) =>
               args[key] === undefined ? [] : [[key, args[key]]],
             ),
           )
@@ -656,6 +692,105 @@ export function createTallyTools(withStore: WithStore, now: () => Date = () => n
           return isEmptyReview(review)
             ? { dataSource: source, weekStart, deleted: true }
             : { dataSource: source, saved: review }
+        }),
+    },
+    {
+      name: 'tally_list_recoveries',
+      title: 'Recovery periods',
+      description:
+        "Recovery periods (injury or illness), newest first: start, end (absent while any habit is still in recovery), the private note, and each habit's mode: PAUSED (neutral days: no streak change, left out of rates and missed twice) or MINIMUM (only the minimum version, optional: not logging is never a miss). Stats tools already take them into account.",
+      inputSchema: {},
+      readOnly: true,
+      run: () =>
+        read(async (store) => {
+          const habits = await store.listHabits()
+          const current = today()
+          return {
+            recoveries: (await store.listRecoveries()).map((p) => describeRecovery(p, habits, current)),
+          }
+        }),
+    },
+    {
+      name: 'tally_start_recovery',
+      title: 'Start a recovery period',
+      description:
+        'Starts a recovery period for injury or illness. Each listed habit is PAUSED (default) or kept at its MINIMUM version (only habits that have one; ask the user to write one first otherwise). The start can be in the past; without an end date the habits stay in recovery until tally_end_recovery brings them back. Refused when it overlaps another period or for archived habits.',
+      inputSchema: {
+        startDate: dateArg.optional().describe('First day of recovery. Default: today.'),
+        endDate: dateArg.optional().describe('Last day of recovery, included. Omit to end it later.'),
+        note: z
+          .string()
+          .max(MAX_RECOVERY_NOTE_LENGTH)
+          .optional()
+          .describe('Private note, e.g. what happened.'),
+        habits: z
+          .array(z.object({ habit: habitArg, mode: z.enum(['PAUSED', 'MINIMUM']).optional() }))
+          .min(1)
+          .describe('The habits in recovery, each with its mode (PAUSED by default).'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore(async (store, source) => {
+          const listed = Array.isArray(args['habits'])
+            ? (args['habits'] as { habit: unknown; mode?: unknown }[])
+            : []
+          const habits = []
+          for (const item of listed) {
+            const habit = await find(store, item.habit)
+            habits.push({ habitId: habit.id, ...(item.mode !== undefined && { mode: item.mode }) })
+          }
+          const period = await store.startRecovery(
+            parseRecoveryStart({
+              startDate: dateOr(args['startDate']),
+              endDate: args['endDate'],
+              note: args['note'],
+              habits,
+            }),
+          )
+          return { dataSource: source, started: describeRecovery(period, await store.listHabits(), today()) }
+        }),
+    },
+    {
+      name: 'tally_end_recovery',
+      title: 'Bring habits back from recovery',
+      description:
+        'Brings the chosen habits back from the open recovery period (or the one given): they count again from resumeDate (today by default). Only bring back the habits the user says yes to; the others stay in recovery. minimumFirstWeek keeps the returning habits that have a minimum version at it for their first 7 days.',
+      inputSchema: {
+        habits: z.array(habitArg).min(1).describe('The habits that come back.'),
+        resumeDate: dateArg.optional().describe('First day they count again. Default: today.'),
+        minimumFirstWeek: z
+          .boolean()
+          .optional()
+          .describe('A first week at the minimum version. Default false.'),
+        periodId: z.string().min(1).optional().describe('Default: the open recovery period.'),
+      },
+      readOnly: false,
+      run: (args) =>
+        withStore(async (store, source) => {
+          const current = today()
+          const periods = await store.listRecoveries()
+          const period =
+            args['periodId'] === undefined
+              ? periods.find((p) => {
+                  const end = recoveryEndOf(p)
+                  return end === undefined || end >= current
+                })
+              : periods.find((p) => p.id === args['periodId'])
+          if (!period)
+            throw new InvalidInputError('There is no open recovery period. Pass periodId to pick one.')
+          const habitIds = []
+          for (const query of Array.isArray(args['habits']) ? args['habits'] : []) {
+            habitIds.push((await find(store, query)).id)
+          }
+          const after = await store.endRecovery(
+            parseRecoveryEnd({
+              periodId: period.id,
+              resumeDate: dateOr(args['resumeDate']),
+              habitIds,
+              minimumFirstWeek: args['minimumFirstWeek'] === true,
+            }),
+          )
+          return { dataSource: source, recovery: describeRecovery(after, await store.listHabits(), current) }
         }),
     },
     {
