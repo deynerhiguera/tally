@@ -71,6 +71,13 @@ describe('createDemoData', () => {
     expect(data.goalRules[0]?.quarter).toBe(4)
   })
 
+  it('has a finished recovery period in the past', () => {
+    expect(data.recoveryPeriods).toHaveLength(1)
+    const spans = data.recoveryPeriods[0]?.spans ?? []
+    expect(spans.map((span) => span.mode).sort()).toEqual(['MINIMUM', 'PAUSED', 'PAUSED'])
+    expect(spans.every((span) => span.endDate !== undefined && span.endDate < TODAY)).toBe(true)
+  })
+
   it('covers the last 90 days and never the future', () => {
     const dates = data.logs.map((log) => log.date).sort()
     expect(dates.at(-1)).toBe(TODAY)
