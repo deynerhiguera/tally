@@ -65,6 +65,24 @@ export interface Habit {
   reward?: string
   /** The yearly goal this habit serves, if any (a habit belongs to at most one goal). */
   goalId?: string
+  /**
+   * The habit's stretches of recovery periods (see `domain/recovery.ts`). Filled by the store
+   * when it reads habits; never set through habit input, forms or backups of habits.
+   */
+  recovery?: RecoverySpan[]
+}
+
+/** During a recovery period a habit is paused (neutral days) or kept at its minimum version. */
+export const RECOVERY_MODES = ['PAUSED', 'MINIMUM'] as const
+export type RecoveryMode = (typeof RECOVERY_MODES)[number]
+
+/** One habit's stretch of a recovery period, in one mode. */
+export interface RecoverySpan {
+  periodId: string
+  mode: RecoveryMode
+  startDate: IsoDate
+  /** Last day of the stretch, included. Absent while it is open: the habit hasn't returned yet. */
+  endDate?: IsoDate
 }
 
 /** Longest description a habit can have. */

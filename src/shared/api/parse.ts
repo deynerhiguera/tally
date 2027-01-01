@@ -7,6 +7,7 @@ import {
   MAX_MINIMUM_VERSION_LENGTH,
   MAX_REWARD_LENGTH,
   normalizeActiveDays,
+  RECOVERY_MODES,
   supportsMinimum,
   validateActiveDays,
   validateTarget,
@@ -14,6 +15,7 @@ import {
   type HabitLog,
   type HabitTarget,
   type LogValue,
+  type RecoveryMode,
 } from '../domain/habit'
 import {
   isFocusDecision,
@@ -40,6 +42,7 @@ import {
   validateReview,
   type WeeklyReview,
 } from '../domain/review'
+import { isRecoveryMode, MAX_RECOVERY_NOTE_LENGTH } from '../domain/recovery'
 import { isTimeOfDay } from '../domain/time'
 import type { HabitInput } from './habit-repository'
 import type { Preferences, SyncConfig } from './tally-api'
@@ -335,6 +338,10 @@ export function parseWeeklyReview(value: unknown): WeeklyReview {
       fail(`${field} must be text of at most ${MAX_REVIEW_ANSWER_LENGTH} characters.`)
     review[field] = answer.trim()
   }
+  const mode = value['mode']
+  if (mode === 'RECOVERY') review.mode = 'RECOVERY'
+  else if (mode !== undefined && mode !== null && mode !== 'STANDARD')
+    fail('mode must be RECOVERY or STANDARD.')
   const problems = validateReview(review)
   if (problems.length > 0) fail(problems.join(' '))
   return review
@@ -406,4 +413,65 @@ export function parseGoalRuleInput(value: unknown): GoalRuleInput {
     rule.quarter = quarter
   }
   return rule
+}
+
+/** A new recovery period: when it starts (and maybe ends), a private note and each habit's mode. */
+export interface RecoveryStartInput {
+  startDate: IsoDate
+  /** Last day of the period, included. Absent: open until habits are brought back. */
+  endDate?: IsoDate
+  note?: string
+  /** The habits in recovery; habits left out carry on as usual. */
+  habits: { habitId: string; mode: RecoveryMode }[]
+}
+
+export function parseRecoveryStart(value: unknown): RecoveryStartInput {
+  if (!isRecord(value)) fail('Recovery must be an object.')
+  const startDate = parseDate(value['startDate'], 'startDate')
+  const input: RecoveryStartInput = { startDate, habits: [] }
+  if (value['endDate'] !== undefined && value['endDate'] !== null) {
+    input.endDate = parseDate(value['endDate'], 'endDate')
+    if (input.endDate < startDate) fail('The end date must be on or after the start date.')
+  }
+  const note = optionalText(value['note'], 'note', MAX_RECOVERY_NOTE_LENGTH)
+  if (note !== undefined) input.note = note
+  const habits = value['habits']
+  if (!Array.isArray(habits)) fail('habits must be a list.')
+  for (const entry of habits) {
+    if (!isRecord(entry)) fail('Each habit must be an object with habitId and mode.')
+    const mode = entry['mode'] ?? 'PAUSED'
+    if (!isRecoveryMode(mode)) fail(`mode must be one of ${RECOVERY_MODES.join(', ')}.`)
+    input.habits.push({ habitId: parseId(entry['habitId'], 'habitId'), mode })
+  }
+  if (input.habits.length === 0) fail('Choose at least one habit to pause or keep at its minimum.')
+  if (new Set(input.habits.map((habit) => habit.habitId)).size !== input.habits.length) {
+    fail('A habit can only be listed once.')
+  }
+  return input
+}
+
+/** Bringing habits back from a recovery period. */
+export interface RecoveryEndInput {
+  periodId: string
+  /** First day the habits count again. */
+  resumeDate: IsoDate
+  /** The habits that return; the others stay in recovery. */
+  habitIds: string[]
+  /** Returning habits that have a minimum version spend their first week at it. */
+  minimumFirstWeek: boolean
+}
+
+export function parseRecoveryEnd(value: unknown): RecoveryEndInput {
+  if (!isRecord(value)) fail('The end of a recovery must be an object.')
+  const habitIds = parseIdList(value['habitIds'])
+  if (habitIds.length === 0) fail('Choose at least one habit to bring back.')
+  return {
+    periodId: parseId(value['periodId'], 'periodId'),
+    resumeDate: parseDate(value['resumeDate'], 'resumeDate'),
+    habitIds,
+    minimumFirstWeek:
+      value['minimumFirstWeek'] === undefined
+        ? false
+        : parseBoolean(value['minimumFirstWeek'], 'minimumFirstWeek'),
+  }
 }

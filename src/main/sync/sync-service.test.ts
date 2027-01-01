@@ -133,6 +133,33 @@ describe('two devices', () => {
     expect(phone.onChanged).toHaveBeenLastCalledWith(true)
   })
 
+  it('brings a recovery period started on the Mac to the phone, and a return back to the Mac', async () => {
+    const { mac, phone, ball } = await pair()
+    const period = await mac.store.startRecovery({
+      startDate: '2026-12-29',
+      note: 'Hospital',
+      habits: [{ habitId: ball.id, mode: 'PAUSED' }],
+    })
+    await mac.sync.syncNow()
+    await phone.sync.syncNow()
+    expect(await phone.store.listRecoveries()).toEqual([period])
+    expect((await phone.store.getHabit(ball.id)).recovery).toEqual([
+      { periodId: period.id, mode: 'PAUSED', startDate: '2026-12-29' },
+    ])
+
+    await phone.store.endRecovery({
+      periodId: period.id,
+      resumeDate: '2027-01-10',
+      habitIds: [ball.id],
+      minimumFirstWeek: false,
+    })
+    await phone.sync.syncNow()
+    await mac.sync.syncNow()
+    expect((await mac.store.getHabit(ball.id)).recovery).toEqual([
+      { periodId: period.id, mode: 'PAUSED', startDate: '2026-12-29', endDate: '2027-01-09' },
+    ])
+  })
+
   it('moves a phone log to the Mac, and a Mac log to the phone', async () => {
     const { mac, phone, ball } = await pair()
     await phone.store.setLog({ habitId: ball.id, date: '2026-12-10', value: { type: 'COUNT', count: 1 } })

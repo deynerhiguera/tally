@@ -1,6 +1,7 @@
 import { addDays, eachDay, monthEndOf, weekStartOf, weekdayOf, WEEKDAYS, type IsoDate } from './date'
 import {
   evaluateDay,
+  hasRecoveryIn,
   isActiveOn,
   isPartialPeriod,
   monthCountThrough,
@@ -58,15 +59,31 @@ function missPeriods(habit: Habit, logs: LogIndex, from: IsoDate, to: IsoDate, t
   return [...weeks.values()]
 }
 
-/** The status of a weekly limit's week from two of its days: a miss wins, then still open, then a success. */
+/**
+ * The status of a weekly limit's week from two of its days: a miss wins, then still open, then
+ * not a miss (partial), then a success, then recovery.
+ */
 function worse(a: DayStatus, b: DayStatus): DayStatus {
-  for (const status of ['fail', 'pending', 'success'] as const)
+  for (const status of ['fail', 'pending', 'partial', 'success', 'paused', 'rest'] as const)
     if (a === status || b === status) return status
   return a
 }
 
+/** A recovery period (paused or unlogged minimum periods) separates runs of misses: it starts over. */
+const isRecovery = (period: Period) => period.status === 'paused' || period.status === 'rest'
+
+/**
+ * Successes and misses, in order, with one recovery period kept between them wherever the
+ * habit was in recovery, so that a miss before it and one after it don't make a run.
+ */
 function decided(periods: readonly Period[]): Period[] {
-  return periods.filter((period) => period.status === 'success' || period.status === 'fail')
+  const kept: Period[] = []
+  for (const period of periods) {
+    const last = kept.at(-1)
+    if (period.status === 'success' || period.status === 'fail') kept.push(period)
+    else if (isRecovery(period) && last && !isRecovery(last)) kept.push(period)
+  }
+  return kept
 }
 
 /** Active days from `from` to `to`, both included. */
@@ -87,6 +104,7 @@ export function isBehindThisWeek(habit: Habit, logs: LogIndex, today: IsoDate): 
   if (evaluateDay(habit, logs, today, today) !== 'pending') return false
   const weekEnd = addDays(weekStartOf(today), 6)
   if (isPartialPeriod(habit, weekStartOf(today), weekEnd)) return false
+  if (hasRecoveryIn(habit, weekStartOf(today), weekEnd)) return false
   const total = weekCountThrough(logs, today)
   const daysLeft = activeDaysIn(habit, today, weekEnd)
   return total < Math.ceil(target.min * PACE_BY_THURSDAY) || total + daysLeft < target.min
@@ -181,7 +199,7 @@ export function openMissedTwiceRun(
   today: IsoDate,
 ): MissedTwiceRun | null {
   const periods = decidedSinceStart(habit, logs, today).filter((period) => period.end <= at)
-  const lastSuccess = periods.findLastIndex((period) => period.status === 'success')
+  const lastSuccess = periods.findLastIndex((period) => period.status === 'success' || isRecovery(period))
   const misses = periods.slice(lastSuccess + 1)
   const first = misses[0]
   const last = misses.at(-1)

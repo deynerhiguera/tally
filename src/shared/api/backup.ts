@@ -8,6 +8,12 @@ import {
   type FocusPeriod,
 } from '../domain/focus'
 import { fundingProblem, type Goal, type GoalRule } from '../domain/goal'
+import {
+  isRecoveryMode,
+  MAX_RECOVERY_NOTE_LENGTH,
+  type RecoveryPeriod,
+  type RecoveryPeriodSpan,
+} from '../domain/recovery'
 import type { WeeklyReview } from '../domain/review'
 import {
   InvalidInputError,
@@ -36,9 +42,11 @@ import {
  *   of the month) and `goals` + `goalRules` (yearly goal cards with if-then rules). A file
  *   without focus keeps the saved focus periods whose habit is still there; a file without
  *   goals keeps the saved goals, rules and habit links.
+ * - 8: `recoveryPeriods` (recovery mode, each with its per-habit spans) and an optional
+ *   `mode: 'RECOVERY'` on reviews. A file without recovery periods keeps the saved ones.
  * Each version only adds optional fields, so older files import unchanged.
  */
-export const BACKUP_SCHEMA_VERSION = 7
+export const BACKUP_SCHEMA_VERSION = 8
 
 /**
  * Everything besides habits and logs. On import, a list that is left out (a file from before
@@ -55,6 +63,8 @@ export interface BackupExtras {
   goals?: Goal[]
   /** If-then rules of the goals (version 7), only together with `goals`. */
   goalRules?: GoalRule[]
+  /** Recovery periods with their habits' spans (version 8). */
+  recoveryPeriods?: RecoveryPeriod[]
 }
 
 /** A complete copy of the user's data. Habits are listed in display order. */
@@ -90,14 +100,22 @@ export function createBackup(
     app: 'tally',
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: now.toISOString(),
-    habits,
+    // Recovery spans travel in `recoveryPeriods`, not on each habit.
+    habits: habits.map(withoutRecovery),
     logs,
     reviews: extras.reviews ?? [],
     focusPeriods: extras.focusPeriods ?? [],
     focusDecisions: extras.focusDecisions ?? [],
     goals: extras.goals ?? [],
     goalRules: extras.goalRules ?? [],
+    recoveryPeriods: extras.recoveryPeriods ?? [],
   }
+}
+
+function withoutRecovery(habit: Habit): Habit {
+  const copy = { ...habit }
+  delete copy.recovery
+  return copy
 }
 
 export function summarizeBackup(backup: Backup): BackupSummary {
@@ -243,7 +261,58 @@ export function parseBackup(value: unknown): Backup {
       return rule
     })
   }
+  const recoveryPeriods = value['recoveryPeriods']
+  if (recoveryPeriods !== undefined) {
+    if (!Array.isArray(recoveryPeriods)) fail('The backup recovery list is not a list.')
+    parsed.recoveryPeriods = recoveryPeriods.map((raw: unknown, i: number) =>
+      parseRecoveryPeriod(raw, i, byId),
+    )
+    const periodIds = new Set(parsed.recoveryPeriods.map((period) => period.id))
+    const spanIds = new Set(parsed.recoveryPeriods.flatMap((period) => period.spans.map((span) => span.id)))
+    const spanCount = parsed.recoveryPeriods.reduce((sum, period) => sum + period.spans.length, 0)
+    if (periodIds.size !== parsed.recoveryPeriods.length || spanIds.size !== spanCount) {
+      fail('The backup contains the same recovery period or habit span twice.')
+    }
+  }
   return parsed
+}
+
+function parseRecoveryPeriod(raw: unknown, i: number, habits: ReadonlyMap<string, Habit>): RecoveryPeriod {
+  const where = `Recovery period ${i + 1}`
+  if (!isRecord(raw)) fail(`${where} is not an object.`)
+  return located(where, () => {
+    const period: RecoveryPeriod = {
+      id: parseId(raw['id']),
+      startDate: parseDate(raw['startDate'], 'startDate'),
+      spans: [],
+    }
+    const note = raw['note']
+    if (note !== undefined && note !== null) {
+      if (typeof note !== 'string' || note.length > MAX_RECOVERY_NOTE_LENGTH) fail('note is too long.')
+      period.note = note
+    }
+    const spans = raw['spans']
+    if (!Array.isArray(spans)) fail('spans must be a list.')
+    period.spans = spans.map((span: unknown, j: number) => parseRecoverySpan(span, j, habits))
+    return period
+  })
+}
+
+function parseRecoverySpan(raw: unknown, j: number, habits: ReadonlyMap<string, Habit>): RecoveryPeriodSpan {
+  if (!isRecord(raw)) fail(`habit span ${j + 1} is not an object.`)
+  if (!isRecoveryMode(raw['mode'])) fail(`habit span ${j + 1}: mode must be PAUSED or MINIMUM.`)
+  const span: RecoveryPeriodSpan = {
+    id: parseId(raw['id']),
+    habitId: parseId(raw['habitId'], 'habitId'),
+    mode: raw['mode'],
+    startDate: parseDate(raw['startDate'], 'startDate'),
+  }
+  if (raw['endDate'] !== undefined && raw['endDate'] !== null) {
+    span.endDate = parseDate(raw['endDate'], 'endDate')
+    if (span.endDate < span.startDate) fail(`habit span ${j + 1}: endDate must be on or after startDate.`)
+  }
+  if (!habits.has(span.habitId)) fail(`habit span ${j + 1} belongs to a habit that is not in the backup.`)
+  return span
 }
 
 /** Runs `parse`, prefixing any error with where it happened. */

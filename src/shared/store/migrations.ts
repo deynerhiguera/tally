@@ -60,6 +60,63 @@ function syncMigration(): string {
   `
 }
 
+/** Sync columns and stamping triggers for a table created after migration 9 (same rules). */
+function syncedTable(table: string): string {
+  return `
+  CREATE TRIGGER ${table}_sync_insert AFTER INSERT ON ${table} WHEN NEW.changed_at = 0
+  BEGIN
+    UPDATE ${table} SET changed_at = ${NOW_MS}, device_id = ${DEVICE_ID}, dirty = 1 WHERE rowid = NEW.rowid;
+  END;
+
+  CREATE TRIGGER ${table}_sync_update AFTER UPDATE ON ${table}
+  WHEN NEW.changed_at = OLD.changed_at AND NEW.dirty = OLD.dirty
+  BEGIN
+    UPDATE ${table} SET changed_at = max(${NOW_MS}, OLD.changed_at + 1), device_id = ${DEVICE_ID}, dirty = 1
+    WHERE rowid = NEW.rowid;
+  END;`
+}
+
+const SYNC_COLUMNS = `
+    changed_at INTEGER NOT NULL DEFAULT 0,
+    device_id  TEXT NOT NULL DEFAULT '',
+    deleted_at INTEGER,
+    dirty      INTEGER NOT NULL DEFAULT 1`
+
+/**
+ * Migration 10: recovery mode. A period (start, note) and per-habit spans (mode, start, end), both
+ * synced. Reviews can be recovery reviews (null mode = the usual one, so rows from an older app
+ * still fit). The pull cursor is reset: an older app skipped kinds it didn't know, so the first
+ * pull after updating fetches everything again (rows already here are left as they are).
+ */
+function recoveryMigration(): string {
+  return `
+  CREATE TABLE recovery_periods (
+    id         TEXT PRIMARY KEY,
+    start_date TEXT NOT NULL,
+    note       TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,${SYNC_COLUMNS}
+  ) STRICT;
+
+  CREATE TABLE recovery_spans (
+    id         TEXT PRIMARY KEY,
+    period_id  TEXT NOT NULL REFERENCES recovery_periods (id),
+    habit_id   TEXT NOT NULL REFERENCES habits (id),
+    mode       TEXT NOT NULL CHECK (mode IN ('PAUSED', 'MINIMUM')),
+    start_date TEXT NOT NULL,
+    end_date   TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,${SYNC_COLUMNS}
+  ) STRICT;
+  CREATE INDEX recovery_spans_habit ON recovery_spans (habit_id);
+  ${syncedTable('recovery_periods')}
+  ${syncedTable('recovery_spans')}
+
+  ALTER TABLE weekly_reviews ADD COLUMN mode TEXT CHECK (mode IS NULL OR mode = 'RECOVERY');
+  DELETE FROM sync_state WHERE key = 'pull_cursor';
+  `
+}
+
 /**
  * Schema migrations, applied in order. Never edit or reorder a shipped migration:
  * add a new one at the end. `PRAGMA user_version` stores how many have run.
@@ -161,6 +218,8 @@ export const MIGRATIONS: readonly string[] = [
   `,
   // 9: cloud sync: versions, tombstones and dirty flags (see syncMigration).
   syncMigration(),
+  // 10: recovery periods and spans, recovery reviews (see recoveryMigration).
+  recoveryMigration(),
 ]
 
 export async function schemaVersion(db: SqlDriver): Promise<number> {

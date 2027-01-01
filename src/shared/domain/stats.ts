@@ -71,11 +71,18 @@ export function lastScoredDay(habit: Habit, today: IsoDate): IsoDate {
 }
 
 /**
- * Periods that neither add to nor break a streak: still open (today, this week), a day off, or a
- * partial week or month the habit didn't fully cover.
+ * Periods that neither add to nor break a streak: still open (today, this week), a day off, a
+ * partial week or month the habit didn't fully cover, or a recovery day (paused, or an unlogged
+ * minimum day).
  */
 function isSkipped(status: DayStatus): boolean {
-  return status === 'pending' || status === 'inactive' || status === 'partial'
+  return (
+    status === 'pending' ||
+    status === 'inactive' ||
+    status === 'partial' ||
+    status === 'paused' ||
+    status === 'rest'
+  )
 }
 
 /**
@@ -108,7 +115,10 @@ export function bestStreak(habit: Habit, logs: LogIndex, today: IsoDate): number
 
 export interface SuccessRate {
   successes: number
-  /** Periods that were decided: successes plus failures. Pending, partial, inactive and future ones are left out. */
+  /**
+   * Periods that were decided: successes plus failures. Pending, partial, recovery (paused, rest),
+   * inactive and future ones are left out.
+   */
   scored: number
   /** successes / scored, from 0 to 1. `null` when nothing was scored. */
   rate: number | null

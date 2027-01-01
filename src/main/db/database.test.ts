@@ -36,6 +36,8 @@ describe('openDatabase', () => {
       'goals',
       'habits',
       'logs',
+      'recovery_periods',
+      'recovery_spans',
       'sync_state',
       'weekly_reviews',
     ])

@@ -19,6 +19,7 @@ const MARK_LABEL: Record<FocusDayMark, string> = {
   done: 'done',
   missed: 'missed',
   open: 'today, not done yet',
+  rest: 'optional during recovery, not done',
   future: 'to come',
 }
 
