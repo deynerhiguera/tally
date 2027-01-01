@@ -270,6 +270,7 @@ The business logic is pure TypeScript. The React UI depends only on a typed API 
 - [x] Cloud sync through your own Supabase project
 - [x] Android app (APK) with a phone layout and pull to sync
 - [ ] Reminders and backups on Android
+- [ ] Recovery mode: pause habits or keep them at their minimum while injured or sick (rules and data are in; screens next)
 
 ## License
 
