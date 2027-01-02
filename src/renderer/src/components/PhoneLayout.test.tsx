@@ -51,6 +51,20 @@ function pull(distance: number) {
 describe('phone layout', () => {
   usePhoneScreen()
 
+  it('keeps working when scrollTo returns a Promise, as newer WebViews do', async () => {
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn(() => Promise.resolve()),
+    )
+    const user = userEvent.setup()
+    renderApp('/')
+    const tabs = within(await screen.findByRole('navigation', { name: 'Main' }))
+    await user.click(tabs.getByRole('link', { name: 'Month' }))
+    expect(await screen.findByRole('heading', { level: 1, name: /\d{4}$/ })).toBeInTheDocument()
+    await user.click(tabs.getByRole('link', { name: 'Habits' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Habits' })).toBeInTheDocument()
+  })
+
   it('puts the main screens in bottom tabs and Review and Settings in the top bar', async () => {
     renderApp('/')
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument()
