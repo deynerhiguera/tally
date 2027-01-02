@@ -134,8 +134,11 @@ function PhoneLayout({
   onRefresh: () => Promise<void>
 }) {
   const { pathname } = useLocation()
-  // A new screen starts at the top, like a native app.
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  // A new screen starts at the top, like a native app. The braces matter: newer WebViews return a
+  // Promise from scrollTo, and an effect must return nothing or a clean-up function.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   return (
     <div className="layout phone">
       <header className="topbar">
